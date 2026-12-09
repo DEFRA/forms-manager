@@ -48,13 +48,14 @@ export async function prepareDb(logger) {
   const secretsCollection = db.collection(SECRETS_COLLECTION_NAME)
 
   await metadataCollection.createIndex({ title: 1 })
-  await metadataCollection.createIndex({ slug: 1 }, { unique: true })
+  await metadataCollection.createIndex({ slug: 1 }, { unique: true }, undefined)
 
   // Create indexes for form versions collection
   await versionsCollection.createIndex({ formId: 1 })
   await versionsCollection.createIndex(
     { formId: 1, versionNumber: 1 },
-    { unique: true }
+    { unique: true },
+    undefined
   )
   await versionsCollection.createIndex({ formId: 1, versionNumber: -1 })
   await versionsCollection.createIndex({ createdAt: -1 })
@@ -62,7 +63,8 @@ export async function prepareDb(logger) {
   // Create indexes for form secrets collection
   await secretsCollection.createIndex(
     { formId: 1, secretName: 1 },
-    { unique: true }
+    { unique: true },
+    undefined
   )
 
   // Ensure feedback form exists, and is same as the JSON in the codebase
