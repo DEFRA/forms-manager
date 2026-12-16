@@ -250,14 +250,7 @@ export async function copyPageOnDraftDefinition(
       // Audit the page copy event
       await publishFormUpdatedEvent(
         metadataDocument,
-        {
-          pageId,
-          pageNum: pageIdx + 1,
-          pageType: page.controller ?? ControllerType.Page,
-          pageComponentTypes: hasComponents(page)
-            ? page.components.map((component) => component.type)
-            : []
-        },
+        createCopyPageEventPayload(pageId, pageIdx, page),
         FormDefinitionRequestType.COPY_PAGE
       )
     })
@@ -308,6 +301,23 @@ async function duplicateLists(formId, definition, newPage, session) {
     })
     await formDefinition.addList(formId, list, session)
     component.list = list.id
+  }
+}
+
+/**
+ *
+ * @param {string} pageId
+ * @param {number} pageIdx
+ * @param {Page} page
+ */
+function createCopyPageEventPayload(pageId, pageIdx, page) {
+  return {
+    pageId,
+    pageNum: pageIdx + 1,
+    pageType: page.controller ?? ControllerType.Page,
+    pageComponentTypes: hasComponents(page)
+      ? page.components.map((component) => component.type)
+      : []
   }
 }
 
