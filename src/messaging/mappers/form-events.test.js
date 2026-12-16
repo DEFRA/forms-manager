@@ -15,6 +15,7 @@ import author from '~/src/api/forms/service/__stubs__/author.js'
 import {
   formOfflineUpdatedMapper,
   formOrganisationUpdatedMapper,
+  formPageCopiedMapper,
   formTeamEmailUpdatedMapper,
   formTeamNameUpdatedMapper,
   formUpdatedMapper
@@ -99,6 +100,71 @@ describe('form-events', () => {
           formId,
           slug: 'my-form',
           payload
+        }
+      })
+    })
+  })
+
+  describe('formPageCopiedMapper', () => {
+    const formId = '6883d8667a2a64da10af4312'
+    const updatedAt = new Date('2025-08-31')
+
+    const metadata = buildMetaData({
+      id: formId,
+      updatedAt,
+      updatedBy: author,
+      slug: 'my-form'
+    })
+
+    it('should map a payload into a FORM_UPDATED event', () => {
+      const payload = {
+        pageId: 'ffefd409-f3f4-49fe-882e-6e89f44631b1',
+        pageNum: 1,
+        pageType: 'PageController',
+        pageComponentTypes: ['TextField']
+      }
+      const requestType = FormDefinitionRequestType.COPY_PAGE
+
+      expect(formPageCopiedMapper(metadata, requestType, { payload })).toEqual({
+        schemaVersion: AuditEventMessageSchemaVersion.V1,
+        category: AuditEventMessageCategory.FORM,
+        source: AuditEventMessageSource.FORMS_MANAGER,
+        type: AuditEventMessageType.FORM_UPDATED,
+        entityId: formId,
+        createdAt: updatedAt,
+        createdBy: author,
+        messageCreatedAt: expect.any(Date),
+        data: {
+          requestType,
+          formId,
+          slug: 'my-form',
+          payload
+        }
+      })
+    })
+
+    it('should map s3Meta into a FORM_UPDATED event', () => {
+      const requestType = FormDefinitionRequestType.COPY_PAGE
+      const s3Meta = {
+        fileId: '1111111111',
+        filename: '6883d8667a2a64da10af4312.json',
+        s3Key: formId
+      }
+
+      expect(formPageCopiedMapper(metadata, requestType, { s3Meta })).toEqual({
+        schemaVersion: AuditEventMessageSchemaVersion.V1,
+        category: AuditEventMessageCategory.FORM,
+        source: AuditEventMessageSource.FORMS_MANAGER,
+        type: AuditEventMessageType.FORM_UPDATED,
+        entityId: formId,
+        createdAt: updatedAt,
+        createdBy: author,
+        messageCreatedAt: expect.any(Date),
+        data: {
+          requestType,
+          formId,
+          slug: 'my-form',
+          s3Meta
         }
       })
     })

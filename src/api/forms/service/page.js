@@ -1,8 +1,14 @@
+import { randomUUID } from 'node:crypto'
+
 import {
   ApiErrorCode,
+  ControllerType,
   FormDefinitionRequestType,
   FormStatus,
-  getErrorMessage
+  getErrorMessage,
+  hasComponents,
+  randomId,
+  slugify
 } from '@defra/forms-model'
 
 import * as formDefinition from '~/src/api/forms/repositories/form-definition-repository.js'
@@ -168,6 +174,141 @@ export async function patchFieldsOnDraftDefinitionPage(
   }
 
   return /** @type {Page | undefined } */ (page)
+}
+
+/**
+ * Copies a page to a draft definition
+ * @param {string} formId
+ * @param {string} pageId
+ * @param {string} newTitle
+ * @param {FormMetadataAuthor} author
+ */
+export async function copyPageOnDraftDefinition(
+  formId,
+  pageId,
+  newTitle,
+  author
+) {
+  logger.info(
+    `Copying page ${pageId} to new title ${newTitle} for form with ID ${formId}`
+  )
+
+  const session = client.startSession()
+
+  /** @type {FormDefinition} */
+  const formDraftDefinition = await getFormDefinition(formId, FormStatus.Draft)
+
+  uniquePathGate(
+    formDraftDefinition,
+    slugify(newTitle),
+    `Duplicate page path on Form ID ${formId}`,
+    ApiErrorCode.DuplicatePagePathComponent
+  )
+
+  const newPageId = randomUUID()
+
+  try {
+    await session.withTransaction(async () => {
+      const pageIdx = formDraftDefinition.pages.findIndex(
+        (p) => p.id === pageId
+      )
+      if (pageIdx === -1) {
+        throw new Error(
+          `Page with ID ${pageId} not found on form with ID ${formId}`
+        )
+      }
+      const page = formDraftDefinition.pages[pageIdx]
+
+      const newPage = {
+        ...page,
+        id: newPageId,
+        title: newTitle,
+        path: slugify(newTitle),
+        components: hasComponents(page)
+          ? page.components.map((component) => ({
+              ...component,
+              id: undefined
+            }))
+          : []
+      }
+      // Remove any condition
+      if (newPage.condition) {
+        delete newPage.condition
+      }
+      // Duplicate any lists used by any components
+      await duplicateLists(formId, formDraftDefinition, newPage, session)
+      // Add copied page (now that lists are in place, if any)
+      await formDefinition.addPage(formId, newPage, session, pageIdx + 1)
+
+      // Update the form metadata with the user who made the change
+      const metadataDocument = await formMetadata.updateAudit(
+        formId,
+        author,
+        session
+      )
+
+      // Audit the page copy event
+      await publishFormUpdatedEvent(
+        metadataDocument,
+        {
+          pageId,
+          pageNum: pageIdx + 1,
+          pageType: page.controller ?? ControllerType.Page,
+          pageComponentTypes: hasComponents(page)
+            ? page.components.map((component) => component.type)
+            : []
+        },
+        FormDefinitionRequestType.COPY_PAGE
+      )
+    })
+  } catch (err) {
+    logger.error(
+      err,
+      `[copyPage] Failed to copy page ${pageId} to new title ${newTitle} on form ID ${formId} - ${getErrorMessage(err)}`
+    )
+
+    throw err
+  } finally {
+    await session.endSession()
+  }
+
+  logger.info(`Created new page for form with ID ${formId}`)
+
+  return { id: newPageId, title: newTitle, path: slugify(newTitle) }
+}
+
+/**
+ * Duplicate any lists that any compoents use in a page being copied.
+ * Ids and names need to be unique but chances of collisions are so low, it's not work checking
+ * during the processing, since the schema will validate uniqueness when saving.
+ * @param {string} formId
+ * @param {FormDefinition} definition
+ * @param {Page} newPage
+ * @param {ClientSession} session
+ */
+async function duplicateLists(formId, definition, newPage, session) {
+  const components =
+    'components' in newPage && newPage.components
+      ? newPage.components.filter((c) => 'list' in c)
+      : []
+  for (const component of components) {
+    const listId = component.list
+    const list = definition.lists.find((l) => l.id === listId)
+    if (!list) {
+      throw new Error(
+        `List with ID ${listId} not found on form with ID ${formId}`
+      )
+    }
+    component.name = randomId()
+    list.id = randomUUID()
+    list.name = randomId()
+    list.title = `List for question ${component.name}`
+    list.items.forEach((l) => {
+      l.id = randomUUID()
+    })
+    await formDefinition.addList(formId, list, session)
+    component.list = list.id
+  }
 }
 
 /**

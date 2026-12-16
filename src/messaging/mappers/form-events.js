@@ -488,6 +488,43 @@ export function formUpdatedMapper(
 /**
  *
  * @param {FormMetadata} metadata
+ * @param {FormDefinitionRequestType} requestType
+ * @param {{
+ *   payload: unknown;
+ *   s3Meta?: undefined
+ *   outputChanges?: FormOutputChanges
+ * } | {
+ *   payload?: undefined
+ *   s3Meta: FormDefinitionS3Meta
+ *   outputChanges?: FormOutputChanges
+ * }} formState
+ * @returns {FormUpdatedMessage}
+ */
+export function formPageCopiedMapper(
+  metadata,
+  requestType,
+  { payload, s3Meta, outputChanges }
+) {
+  const baseData = createFormMessageDataBase(metadata)
+  const auditMessageBase = createV1MessageBase(metadata, {})
+
+  return {
+    category: AuditEventMessageCategory.FORM,
+    type: AuditEventMessageType.FORM_UPDATED,
+    ...auditMessageBase,
+    data: {
+      ...baseData,
+      requestType,
+      s3Meta,
+      payload,
+      outputChanges
+    }
+  }
+}
+
+/**
+ *
+ * @param {FormMetadata} metadata
  * @param {{
  *   payload: unknown
  *   changes: ChangesMessageData<FormOptionChanges>
