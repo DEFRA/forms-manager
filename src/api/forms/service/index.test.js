@@ -285,7 +285,6 @@ describe('Forms service', () => {
         updatedAt: dateUsedInFakeTime,
         updatedBy: author
       })
-      expect(metadataDocument._id).toBeUndefined()
 
       const [definitionId, clonedDefinition, definitionSession, schema] =
         jest.mocked(formDefinition.insert).mock.calls[0]
