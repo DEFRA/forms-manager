@@ -443,6 +443,18 @@ describe('form-definition-repository', () => {
         }
       )
     })
+
+    it('should add a page at the given position', async () => {
+      await helper(
+        async () => {
+          await addPage(formId, page, mockSession, 1)
+        },
+        (definition) => {
+          expect(definition.pages).toHaveLength(7)
+          expect(definition.pages.at(1)).toEqual(page)
+        }
+      )
+    })
   })
 
   describe('updatePage', () => {

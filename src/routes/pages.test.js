@@ -5,6 +5,7 @@ import {
 } from '~/src/api/forms/__stubs__/definition.js'
 import { reorderDraftFormDefinitionPages } from '~/src/api/forms/service/definition.js'
 import {
+  copyPageOnDraftDefinition,
   createPageOnDraftDefinition,
   deletePageOnDraftDefinition,
   patchFieldsOnDraftDefinitionPage
@@ -70,6 +71,34 @@ describe('Pages route', () => {
         { ...pagePayload, id: expect.any(String) },
         { ...author, id: expect.any(String) }
       )
+    })
+
+    test('Testing POST /forms/{id}/definition/draft/pages/{pageId}/copy copies a page', async () => {
+      const copiedPage = {
+        id: /** @type {`${string}-${string}-${string}-${string}-${string}`} */ (
+          '1c4b8f1d-3f7a-4b0e-9f3e-0e9d1c6c7a11'
+        ),
+        title: 'Copied page',
+        path: 'copied-page'
+      }
+      const copyPageMock = jest
+        .mocked(copyPageOnDraftDefinition)
+        .mockResolvedValue(copiedPage)
+
+      const response = await server.inject({
+        method: 'POST',
+        url: `/forms/${id}/definition/draft/pages/${pageId}/copy`,
+        payload: { title: 'Copied page' },
+        auth
+      })
+
+      expect(response.statusCode).toEqual(okStatusCode)
+      expect(response.headers['content-type']).toContain(jsonContentType)
+      expect(response.result).toEqual(copiedPage)
+      expect(copyPageMock).toHaveBeenCalledWith(id, pageId, 'Copied page', {
+        ...author,
+        id: expect.any(String)
+      })
     })
 
     test('Testing PATCH /forms/{id}/definition/draft/pages/{pageId} updates fields on a page', async () => {
@@ -202,6 +231,62 @@ describe('Pages route', () => {
         },
         custom: {
           defaultError: expect.anything()
+        }
+      })
+    })
+
+    test('Testing POST /forms/{id}/definition/draft/pages/{pageId}/copy without a title returns validation errors', async () => {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/forms/${id}/definition/draft/pages/${pageId}/copy`,
+        payload: {},
+        auth
+      })
+
+      expect(response.statusCode).toEqual(badRequestStatusCode)
+      expect(response.headers['content-type']).toContain(jsonContentType)
+      expect(response.result).toMatchObject({
+        error: 'Bad Request',
+        message: '"title" is required',
+        statusCode: 400,
+        validation: {
+          keys: ['title'],
+          source: 'payload'
+        }
+      })
+    })
+
+    test('Testing POST /forms/{id}/definition/draft/pages/{pageId}/copy with unknown keys returns validation errors', async () => {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/forms/${id}/definition/draft/pages/${pageId}/copy`,
+        payload: { title: 'Copied page', path: '/copied-page' },
+        auth
+      })
+
+      expect(response.statusCode).toEqual(badRequestStatusCode)
+      expect(response.result).toMatchObject({
+        message: '"path" is not allowed',
+        validation: {
+          keys: ['path'],
+          source: 'payload'
+        }
+      })
+    })
+
+    test('Testing POST /forms/{id}/definition/draft/pages/{pageId}/copy with an invalid page id returns validation errors', async () => {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/forms/${id}/definition/draft/pages/not-a-guid/copy`,
+        payload: { title: 'Copied page' },
+        auth
+      })
+
+      expect(response.statusCode).toEqual(badRequestStatusCode)
+      expect(response.result).toMatchObject({
+        validation: {
+          keys: ['pageId'],
+          source: 'params'
         }
       })
     })
