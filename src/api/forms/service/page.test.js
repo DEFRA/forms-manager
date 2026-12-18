@@ -507,14 +507,20 @@ describe('Page service', () => {
         type: AuditEventMessageType.FORM_UPDATED
       })
       expect(auditMessage.data).toMatchObject({
-        requestType: FormDefinitionRequestType.COPY_PAGE,
-        payload: {
-          pageId: sourcePageId,
-          pageNum: 2,
-          pageType: ControllerType.Page,
-          pageComponentTypes: [textField.type]
-        }
+        requestType: FormDefinitionRequestType.COPY_PAGE
       })
+      expect(auditMessage.data).toEqual(
+        expect.objectContaining({
+          payload: {
+            pageId: sourcePageId,
+            pageNum: 2,
+            pageType: ControllerType.Page,
+            pageComponentTypes: [textField.type],
+            newPageId: result.id,
+            newPageTitle: newTitle
+          }
+        })
+      )
     })
 
     it('should use the page controller as the page type in the audit event', async () => {
@@ -542,26 +548,35 @@ describe('Page service', () => {
 
       const [auditMessage] = publishEventSpy.mock.calls[0]
       expect(auditMessage.data).toMatchObject({
-        requestType: FormDefinitionRequestType.COPY_PAGE,
-        payload: {
-          pageId: sourcePageId,
-          pageNum: 1,
-          pageType: ControllerType.FileUpload,
-          pageComponentTypes: sourcePage.components.map((c) => c.type)
-        }
+        requestType: FormDefinitionRequestType.COPY_PAGE
       })
+      expect(auditMessage.data).toEqual(
+        expect.objectContaining({
+          payload: {
+            pageId: sourcePageId,
+            pageNum: 1,
+            pageType: ControllerType.FileUpload,
+            pageComponentTypes: sourcePage.components.map((c) => c.type),
+            newPageId: newPage.id,
+            newPageTitle: newTitle
+          }
+        })
+      )
     })
 
-    it('should copy the components of a terminal page', async () => {
+    it('should copy the components of a page that has no next property', async () => {
       const textField = buildTextFieldComponent({
         id: 'c1a1b2c3-d4e5-4f60-8a7b-9c0d1e2f3a4b',
         name: 'textField'
       })
-      const sourcePage = buildTerminalPage({
+      /** @type {Partial<PageTerminal>} */
+      const terminalPage = buildTerminalPage({
         id: sourcePageId,
         path: '/source-page',
         components: [textField]
       })
+      delete terminalPage.next
+      const sourcePage = /** @type {Page} */ (terminalPage)
       const definition1 = buildDefinition({
         pages: [sourcePage, summaryPage]
       })
@@ -584,13 +599,21 @@ describe('Page service', () => {
       expect(newComponent.name).not.toBe(textField.name)
       expect(formDefinition.addList).not.toHaveBeenCalled()
 
+      expect(newPage).not.toHaveProperty('next')
+
       const [auditMessage] = publishEventSpy.mock.calls[0]
-      expect(auditMessage.data).toMatchObject({
-        payload: {
-          pageType: ControllerType.Terminal,
-          pageComponentTypes: [textField.type]
-        }
-      })
+      expect(auditMessage.data).toEqual(
+        expect.objectContaining({
+          payload: {
+            pageId: sourcePageId,
+            pageNum: 1,
+            pageType: ControllerType.Terminal,
+            pageComponentTypes: [textField.type],
+            newPageId: newPage.id,
+            newPageTitle: newTitle
+          }
+        })
+      )
     })
 
     it('should not add a components property when the source page has none', async () => {
@@ -608,6 +631,7 @@ describe('Page service', () => {
       })
 
       jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+      const publishEventSpy = jest.spyOn(publishBase, 'publishEvent')
 
       await copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
 
@@ -618,6 +642,20 @@ describe('Page service', () => {
         path: '/copied-page'
       })
       expect(formDefinition.addList).not.toHaveBeenCalled()
+
+      const [auditMessage] = publishEventSpy.mock.calls[0]
+      expect(auditMessage.data).toEqual(
+        expect.objectContaining({
+          payload: {
+            pageId: sourcePageId,
+            pageNum: 1,
+            pageType: ControllerType.Page,
+            pageComponentTypes: [],
+            newPageId: newPage.id,
+            newPageTitle: newTitle
+          }
+        })
+      )
     })
 
     it('should duplicate any lists used by components on the copied page', async () => {
@@ -848,7 +886,7 @@ describe('Page service', () => {
         copyPageOnDraftDefinition(id, sourcePageId, '!!!', author)
       ).rejects.toThrow(
         Boom.badRequest(
-          `Page with ID ${sourcePageId} has invalid path of '/' on form with ID ${id}`
+          `Page with ID ${sourcePageId} has a title '!!!' which produces an invalid path on form with ID ${id}`
         )
       )
       expect(startSessionSpy).not.toHaveBeenCalled()
@@ -939,5 +977,5 @@ describe('Page service', () => {
 })
 
 /**
- * @import { ComponentDef, Page, PageQuestion } from '@defra/forms-model'
+ * @import { ComponentDef, Page, PageQuestion, PageTerminal } from '@defra/forms-model'
  */

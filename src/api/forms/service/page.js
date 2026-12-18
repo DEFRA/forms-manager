@@ -6,7 +6,6 @@ import {
   FormDefinitionRequestType,
   FormStatus,
   getErrorMessage,
-  hasComponents,
   hasComponentsEvenIfNoNext,
   hasRepeater,
   isPaymentPage,
@@ -204,7 +203,7 @@ export async function copyPageOnDraftDefinition(
   const newPath = `/${slugify(newTitle)}`
   if (newPath === '/') {
     throw Boom.badRequest(
-      `Page with ID ${pageId} has invalid path of '/' on form with ID ${formId}`
+      `Page with ID ${pageId} has a title '${newTitle}' which produces an invalid path on form with ID ${formId}`
     )
   }
 
@@ -265,7 +264,7 @@ export async function copyPageOnDraftDefinition(
       // Audit the page copy event
       await publishFormUpdatedEvent(
         metadataDocument,
-        createCopyPageEventPayload(pageId, pageIdx, page),
+        createCopyPageEventPayload(pageId, pageIdx, page, newPage),
         FormDefinitionRequestType.COPY_PAGE
       )
     })
@@ -361,15 +360,18 @@ async function duplicateLists(formId, definition, newPage, session) {
  * @param {string} pageId
  * @param {number} pageIdx
  * @param {Page} page
+ * @param {Page} newPage
  */
-function createCopyPageEventPayload(pageId, pageIdx, page) {
+function createCopyPageEventPayload(pageId, pageIdx, page, newPage) {
   return {
     pageId,
     pageNum: pageIdx + 1,
     pageType: page.controller ?? ControllerType.Page,
-    pageComponentTypes: hasComponents(page)
+    pageComponentTypes: hasComponentsEvenIfNoNext(page)
       ? page.components.map((component) => component.type)
-      : []
+      : [],
+    newPageId: newPage.id,
+    newPageTitle: newPage.title
   }
 }
 
