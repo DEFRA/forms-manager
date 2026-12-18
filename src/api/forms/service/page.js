@@ -7,6 +7,9 @@ import {
   FormStatus,
   getErrorMessage,
   hasComponents,
+  hasRepeater,
+  isPaymentPage,
+  isSummaryPage,
   randomId,
   slugify
 } from '@defra/forms-model'
@@ -198,9 +201,11 @@ export async function copyPageOnDraftDefinition(
   /** @type {FormDefinition} */
   const formDraftDefinition = await getFormDefinition(formId, FormStatus.Draft)
 
+  const newPath = `/${slugify(newTitle)}`
+
   uniquePathGate(
     formDraftDefinition,
-    slugify(newTitle),
+    newPath,
     `Duplicate page path on Form ID ${formId}`,
     ApiErrorCode.DuplicatePagePathComponent
   )
@@ -219,21 +224,33 @@ export async function copyPageOnDraftDefinition(
       }
       const page = formDraftDefinition.pages[pageIdx]
 
+      if (isSummaryPage(page) || isPaymentPage(page)) {
+        throw new Error(
+          `Page with ID ${pageId} on form with ID ${formId} is summary or payment page so cannot be copied`
+        )
+      }
+
+      // Remove any condition
+      if (page.condition) {
+        delete page.condition
+      }
+      // Rename repeater (if exists)
+      if (hasRepeater(page)) {
+        page.repeat.options.name = randomId()
+      }
+
       const newPage = {
         ...page,
         id: newPageId,
         title: newTitle,
-        path: slugify(newTitle),
+        path: newPath,
         components: hasComponents(page)
           ? page.components.map((component) => ({
               ...component,
-              id: undefined
+              id: randomUUID(),
+              name: randomId()
             }))
           : []
-      }
-      // Remove any condition
-      if (newPage.condition) {
-        delete newPage.condition
       }
       // Duplicate any lists used by any components
       await duplicateLists(formId, formDraftDefinition, newPage, session)
@@ -267,7 +284,7 @@ export async function copyPageOnDraftDefinition(
 
   logger.info(`Created new page for form with ID ${formId}`)
 
-  return { id: newPageId, title: newTitle, path: slugify(newTitle) }
+  return { id: newPageId, title: newTitle, path: newPath }
 }
 
 /**
@@ -293,14 +310,20 @@ async function duplicateLists(formId, definition, newPage, session) {
       )
     }
     component.name = randomId()
-    list.id = randomUUID()
-    list.name = randomId()
-    list.title = `List for question ${component.name}`
-    list.items.forEach((l) => {
-      l.id = randomUUID()
-    })
-    await formDefinition.addList(formId, list, session)
-    component.list = list.id
+    const newListId = randomUUID()
+    /** @type {List} */
+    const newList = {
+      id: newListId,
+      name: randomId(),
+      type: list.type,
+      title: `List for question ${component.name}`,
+      items: list.items.map((item) => ({
+        ...item,
+        id: randomUUID()
+      }))
+    }
+    await formDefinition.addList(formId, newList, session)
+    component.list = newListId
   }
 }
 
@@ -363,6 +386,6 @@ export async function deletePageOnDraftDefinition(formId, pageId, author) {
 }
 
 /**
- * @import { FormDefinition, Page, FormMetadataAuthor, PageSummary } from '@defra/forms-model'
+ * @import { FormDefinition, List, Page, FormMetadataAuthor, PageSummary } from '@defra/forms-model'
  * @import { ClientSession } from 'mongodb'
  */

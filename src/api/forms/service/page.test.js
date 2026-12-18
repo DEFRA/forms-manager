@@ -7,8 +7,11 @@ import {
   buildDefinition,
   buildFileUploadPage,
   buildList,
+  buildListItem,
+  buildPaymentComponent,
   buildQuestionPage,
   buildRadioComponent,
+  buildRepeaterPage,
   buildSummaryPage,
   buildTerminalPage,
   buildTextFieldComponent
@@ -459,7 +462,7 @@ describe('Page service', () => {
       expect(result).toEqual({
         id: expect.any(String),
         title: newTitle,
-        path: 'copied-page'
+        path: '/copied-page'
       })
       expect(result.id).not.toBe(sourcePageId)
 
@@ -476,10 +479,18 @@ describe('Page service', () => {
         condition: undefined,
         id: result.id,
         title: newTitle,
-        path: 'copied-page',
-        components: [{ ...textField, id: undefined }]
+        path: '/copied-page',
+        components: [
+          { ...textField, id: expect.any(String), name: expect.any(String) }
+        ]
       })
       expect(newPage).not.toHaveProperty('condition')
+
+      const [newComponent] = /** @type {ComponentDef[]} */ (
+        'components' in newPage ? newPage.components : []
+      )
+      expect(newComponent.id).not.toBe(textField.id)
+      expect(newComponent.name).not.toBe(textField.name)
 
       expect(formMetadata.updateAudit).toHaveBeenCalledWith(
         id,
@@ -521,7 +532,8 @@ describe('Page service', () => {
       expect(position).toBe(1)
       expect(newPage).toMatchObject({
         controller: ControllerType.FileUpload,
-        components: [{ id: undefined }]
+        path: '/copied-page',
+        components: [{ id: expect.any(String) }]
       })
 
       const [auditMessage] = publishEventSpy.mock.calls[0]
@@ -564,10 +576,12 @@ describe('Page service', () => {
     })
 
     it('should duplicate any lists used by components on the copied page', async () => {
+      const listItemId = '0b6d2c1e-8a3f-4e5d-9c7b-1a2b3c4d5e6f'
       const list = buildList({
         id: listId,
         name: 'originalListName',
-        title: 'Original list'
+        title: 'Original list',
+        items: [buildListItem({ id: listItemId, text: 'Yes', value: 'yes' })]
       })
       const radio = buildRadioComponent({
         id: 'a2b3c4d5-e6f7-4a8b-9c0d-1e2f3a4b5c6d',
@@ -598,7 +612,20 @@ describe('Page service', () => {
       expect(listFormId).toBe(id)
       expect(newList.id).not.toBe(listId)
       expect(newList.name).not.toBe('originalListName')
-      expect(newList.items).toEqual(list.items)
+      expect(newList.items).toEqual([
+        { ...list.items[0], id: expect.any(String) }
+      ])
+      expect(newList.items[0].id).not.toBe(listItemId)
+
+      // The source list must be left untouched
+      expect(definition1.lists[0]).toEqual(
+        buildList({
+          id: listId,
+          name: 'originalListName',
+          title: 'Original list',
+          items: [buildListItem({ id: listItemId, text: 'Yes', value: 'yes' })]
+        })
+      )
 
       const [, newPage] = jest.mocked(formDefinition.addPage).mock.calls[0]
       const components = /** @type {ComponentDef[]} */ (
@@ -607,15 +634,14 @@ describe('Page service', () => {
       const [newRadio, newTextField] = components
 
       expect(newRadio).toMatchObject({
-        id: undefined,
+        id: expect.any(String),
         list: newList.id
       })
+      expect(newRadio.id).not.toBe(radio.id)
       expect(newRadio.name).not.toBe('radioField')
       expect(newList.title).toBe(`List for question ${newRadio.name}`)
-      expect(newTextField).toMatchObject({
-        id: undefined,
-        name: 'textField'
-      })
+      expect(newTextField.id).not.toBe(textField.id)
+      expect(newTextField.name).not.toBe('textField')
 
       // Lists must exist before the page that references them is added
       expect(
@@ -623,6 +649,74 @@ describe('Page service', () => {
       ).toBeLessThan(
         jest.mocked(formDefinition.addPage).mock.invocationCallOrder[0]
       )
+    })
+
+    it('should give a repeater page a new repeater name', async () => {
+      const sourcePage = buildRepeaterPage({
+        id: sourcePageId,
+        path: '/source-page'
+      })
+      const originalRepeatName = sourcePage.repeat.options.name
+      const definition1 = buildDefinition({
+        pages: [sourcePage, summaryPage]
+      })
+
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+
+      await copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+
+      const [, newPage] = jest.mocked(formDefinition.addPage).mock.calls[0]
+      expect(newPage).toMatchObject({
+        controller: ControllerType.Repeat,
+        repeat: {
+          options: {
+            name: expect.any(String),
+            title: sourcePage.repeat.options.title
+          },
+          schema: sourcePage.repeat.schema
+        }
+      })
+      expect(
+        'repeat' in newPage ? newPage.repeat.options.name : undefined
+      ).not.toBe(originalRepeatName)
+    })
+
+    it('should fail if the page is a summary page', async () => {
+      const summary = buildSummaryPage({ id: sourcePageId })
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [summary]
+        })
+      )
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(
+        `Page with ID ${sourcePageId} on form with ID ${id} is summary or payment page so cannot be copied`
+      )
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+      expect(formMetadata.updateAudit).not.toHaveBeenCalled()
+    })
+
+    it('should fail if the page is a payment page', async () => {
+      const paymentPage = buildQuestionPage({
+        id: sourcePageId,
+        path: '/payment',
+        components: [buildPaymentComponent()]
+      })
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [paymentPage, summaryPage]
+        })
+      )
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(
+        `Page with ID ${sourcePageId} on form with ID ${id} is summary or payment page so cannot be copied`
+      )
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+      expect(formMetadata.updateAudit).not.toHaveBeenCalled()
     })
 
     it('should fail if a list used by a component does not exist', async () => {
@@ -665,7 +759,7 @@ describe('Page service', () => {
     it('should fail if the new path is a duplicate', async () => {
       const existingPage = buildQuestionPage({
         id: otherPageId,
-        path: 'copied-page'
+        path: '/copied-page'
       })
       jest.mocked(formDefinition.get).mockResolvedValueOnce(
         buildDefinition({
