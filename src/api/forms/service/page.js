@@ -7,12 +7,14 @@ import {
   FormStatus,
   getErrorMessage,
   hasComponents,
+  hasComponentsEvenIfNoNext,
   hasRepeater,
   isPaymentPage,
   isSummaryPage,
   randomId,
   slugify
 } from '@defra/forms-model'
+import Boom from '@hapi/boom'
 
 import * as formDefinition from '~/src/api/forms/repositories/form-definition-repository.js'
 import * as formMetadata from '~/src/api/forms/repositories/form-metadata-repository.js'
@@ -65,8 +67,6 @@ export async function getFormDefinitionPage(formId, pageId, session) {
 export async function createPageOnDraftDefinition(formId, page, author) {
   logger.info(`Creating new page for form with ID ${formId}`)
 
-  const session = client.startSession()
-
   /** @type {FormDefinition} */
   const formDraftDefinition = await getFormDefinition(formId, FormStatus.Draft)
 
@@ -76,6 +76,8 @@ export async function createPageOnDraftDefinition(formId, page, author) {
     `Duplicate page path on Form ID ${formId}`,
     ApiErrorCode.DuplicatePagePathComponent
   )
+
+  const session = client.startSession()
 
   try {
     await session.withTransaction(async () => {
@@ -196,12 +198,15 @@ export async function copyPageOnDraftDefinition(
     `Copying page ${pageId} to new title ${newTitle} for form with ID ${formId}`
   )
 
-  const session = client.startSession()
-
   /** @type {FormDefinition} */
   const formDraftDefinition = await getFormDefinition(formId, FormStatus.Draft)
 
   const newPath = `/${slugify(newTitle)}`
+  if (newPath === '/') {
+    throw Boom.badRequest(
+      `Page with ID ${pageId} has invalid path of '/' on form with ID ${formId}`
+    )
+  }
 
   uniquePathGate(
     formDraftDefinition,
@@ -212,20 +217,22 @@ export async function copyPageOnDraftDefinition(
 
   const newPageId = randomUUID()
 
+  const session = client.startSession()
+
   try {
     await session.withTransaction(async () => {
       const pageIdx = formDraftDefinition.pages.findIndex(
         (p) => p.id === pageId
       )
       if (pageIdx === -1) {
-        throw new Error(
+        throw Boom.notFound(
           `Page with ID ${pageId} not found on form with ID ${formId}`
         )
       }
       const page = formDraftDefinition.pages[pageIdx]
 
       if (isSummaryPage(page) || isPaymentPage(page)) {
-        throw new Error(
+        throw Boom.badRequest(
           `Page with ID ${pageId} on form with ID ${formId} is summary or payment page so cannot be copied`
         )
       }
@@ -235,13 +242,15 @@ export async function copyPageOnDraftDefinition(
         id: newPageId,
         title: newTitle,
         path: newPath,
-        components: hasComponents(page)
-          ? page.components.map((component) => ({
-              ...component,
-              id: randomUUID(),
-              name: randomId()
-            }))
-          : []
+        ...(hasComponentsEvenIfNoNext(page)
+          ? {
+              components: page.components.map((component) => ({
+                ...component,
+                id: randomUUID(),
+                name: randomId()
+              }))
+            }
+          : {})
       }
 
       await copyPage(newPage, formId, pageIdx, formDraftDefinition, session)
@@ -296,7 +305,10 @@ async function copyPage(
   }
   // Rename repeater (if exists)
   if (hasRepeater(newPage)) {
-    newPage.repeat.options.name = randomId()
+    newPage.repeat = {
+      ...newPage.repeat,
+      options: { ...newPage.repeat.options, name: randomId() }
+    }
   }
 
   // Duplicate any lists used by any components
@@ -323,11 +335,10 @@ async function duplicateLists(formId, definition, newPage, session) {
     const listId = component.list
     const list = definition.lists.find((l) => l.id === listId)
     if (!list) {
-      throw new Error(
+      throw Boom.notFound(
         `List with ID ${listId} not found on form with ID ${formId}`
       )
     }
-    component.name = randomId()
     const newListId = randomUUID()
     /** @type {List} */
     const newList = {
