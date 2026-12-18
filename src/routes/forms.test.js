@@ -22,6 +22,7 @@ import {
   updateDraftFormDefinition
 } from '~/src/api/forms/service/definition.js'
 import {
+  copyForm,
   createForm,
   getForm,
   getFormBySlug,
@@ -1626,6 +1627,75 @@ describe('Forms route', () => {
       })
 
       expect(response.statusCode).toEqual(notFoundStatusCode)
+    })
+  })
+
+  describe('Form copy endpoint', () => {
+    test.each([FormStatus.Draft, FormStatus.Live])(
+      'POST /forms/{id}/copy/{status} copies a %s form',
+      async (status) => {
+        jest.mocked(copyForm).mockResolvedValue(stubFormMetadataOutput)
+
+        const response = await server.inject({
+          method: 'POST',
+          url: `/forms/${id}/copy/${status}`,
+          payload: { title: 'Copied test form' },
+          auth
+        })
+
+        expect(response.statusCode).toEqual(okStatusCode)
+        expect(response.headers['content-type']).toContain(jsonContentType)
+        expect(response.result).toEqual(stubFormMetadataOutput)
+        expect(copyForm).toHaveBeenCalledWith(
+          id,
+          status,
+          'Copied test form',
+          author
+        )
+      }
+    )
+
+    test('POST /forms/{id}/copy/{status} rejects an invalid status', async () => {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/forms/${id}/copy/invalid`,
+        payload: { title: 'Copied test form' },
+        auth
+      })
+
+      expect(response.statusCode).toEqual(badRequestStatusCode)
+      expect(copyForm).not.toHaveBeenCalled()
+    })
+
+    test('POST /forms/{id}/copy/{status} rejects a missing title', async () => {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/forms/${id}/copy/${FormStatus.Draft}`,
+        payload: {},
+        auth
+      })
+
+      expect(response.statusCode).toEqual(badRequestStatusCode)
+      expect(copyForm).not.toHaveBeenCalled()
+    })
+
+    test('POST /forms/{id}/copy/{status} handles copy service errors', async () => {
+      jest
+        .mocked(copyForm)
+        .mockRejectedValue(Boom.badRequest('Unable to copy form'))
+
+      const response = await server.inject({
+        method: 'POST',
+        url: `/forms/${id}/copy/${FormStatus.Draft}`,
+        payload: { title: 'Copied test form' },
+        auth
+      })
+
+      expect(response.statusCode).toEqual(badRequestStatusCode)
+      expect(response.result).toMatchObject({
+        error: 'Bad Request',
+        message: 'Unable to copy form'
+      })
     })
   })
 

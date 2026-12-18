@@ -3,9 +3,11 @@ import {
   Scopes,
   formMetadataInputKeys,
   formMetadataInputSchema,
+  idSchema,
   queryOptionsSchemaManager
 } from '@defra/forms-model'
 import Boom from '@hapi/boom'
+import Joi from 'joi'
 
 import { stampFormVersion } from '~/src/api/forms/repositories/helpers.js'
 import {
@@ -17,6 +19,7 @@ import {
   updateDraftFormDefinition
 } from '~/src/api/forms/service/definition.js'
 import {
+  copyForm,
   createForm,
   getForm,
   getFormBySlug,
@@ -458,6 +461,41 @@ export default [
     }
   },
   {
+    method: 'POST',
+    path: '/forms/{id}/copy/{status}',
+    /**
+     * @param {CopyFormRequest} request
+     */
+    async handler(request) {
+      const { auth, params, payload } = request
+      const { id, status } = params
+      const { title } = payload
+      const author = getAuthor(auth.credentials.user)
+
+      return copyForm(id, status, title, author)
+    },
+    options: {
+      auth: {
+        scope: [`+${Scopes.FormEdit}`]
+      },
+      validate: {
+        params: Joi.object()
+          .keys({
+            id: idSchema.required(),
+            status: Joi.string()
+              .valid(FormStatus.Draft, FormStatus.Live)
+              .required()
+          })
+          .required(),
+        payload: Joi.object()
+          .keys({
+            title: formMetadataInputSchema.extract('title').required()
+          })
+          .required()
+      }
+    }
+  },
+  {
     method: 'GET',
     path: '/report/overview',
     /**
@@ -479,6 +517,6 @@ export default [
 /**
  * @import { FormMetadata } from '@defra/forms-model'
  * @import { ServerRoute } from '@hapi/hapi'
- * @import { RequestFormById, RequestFormBySlug, RequestFormDefinition, RequestFormMetadataCreate, RequestFormMetadataUpdateById, RequestListForms, RequestOverviewReport, MigrateDraftFormRequest, RequestFormVersionById } from '~/src/api/types.js'
+ * @import { RequestFormById, RequestFormBySlug, RequestFormDefinition, RequestFormMetadataCreate, RequestFormMetadataUpdateById, RequestListForms, RequestOverviewReport, MigrateDraftFormRequest, RequestFormVersionById, CopyFormRequest } from '~/src/api/types.js'
  * @import { ExtendedResponseToolkit } from '~/src/plugins/query-handler/types.js'
  */
