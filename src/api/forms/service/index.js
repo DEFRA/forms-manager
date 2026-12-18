@@ -327,18 +327,20 @@ export async function copyForm(id, status, title, author) {
   const slug = slugify(title)
   const now = new Date()
 
+  const copiedKeys = {
+    ...metadataToCopy,
+    _id: undefined,
+    lastVersionNumber: 0,
+    live: undefined,
+    termsAndConditionsAgreed: undefined
+  }
+
   /**
    * Create the metadata document
    * @type {FormMetadataDocument}
    */
   const clonedMetadata = {
-    ...{
-      ...metadataToCopy,
-      _id: undefined,
-      lastVersionNumber: 0,
-      live: undefined,
-      termsAndConditionsAgreed: undefined
-    },
+    ...copiedKeys,
     title,
     slug,
     createdAt: now,
