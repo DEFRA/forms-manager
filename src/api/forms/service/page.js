@@ -201,11 +201,7 @@ export async function copyPageOnDraftDefinition(
   const formDraftDefinition = await getFormDefinition(formId, FormStatus.Draft)
 
   const newPath = `/${slugify(newTitle)}`
-  if (newPath === '/') {
-    throw Boom.badRequest(
-      `Page with ID ${pageId} has a title '${newTitle}' which produces an invalid path on form with ID ${formId}`
-    )
-  }
+  rootPathGuard(newPath, pageId, newTitle, formId)
 
   uniquePathGate(
     formDraftDefinition,
@@ -230,11 +226,7 @@ export async function copyPageOnDraftDefinition(
       }
       const page = formDraftDefinition.pages[pageIdx]
 
-      if (isSummaryPage(page) || isPaymentPage(page)) {
-        throw Boom.badRequest(
-          `Page with ID ${pageId} on form with ID ${formId} is summary or payment page so cannot be copied`
-        )
-      }
+      pageTypeCopyGuard(page, formId)
 
       const newPage = {
         ...page,
@@ -282,6 +274,32 @@ export async function copyPageOnDraftDefinition(
   logger.info(`Created new page for form with ID ${formId}`)
 
   return { id: newPageId, title: newTitle, path: newPath }
+}
+
+/**
+ * @param {string} newPath
+ * @param {string} pageId
+ * @param {string} newTitle
+ * @param {string} formId
+ */
+function rootPathGuard(newPath, pageId, newTitle, formId) {
+  if (newPath === '/') {
+    throw Boom.badRequest(
+      `Page with ID ${pageId} has a title '${newTitle}' which produces an invalid path on form with ID ${formId}`
+    )
+  }
+}
+
+/**
+ * @param {Page} page
+ * @param {string} formId
+ */
+function pageTypeCopyGuard(page, formId) {
+  if (isSummaryPage(page) || isPaymentPage(page)) {
+    throw Boom.badRequest(
+      `Page with ID ${page.id} on form with ID ${formId} is summary or payment page so cannot be copied`
+    )
+  }
 }
 
 /**
