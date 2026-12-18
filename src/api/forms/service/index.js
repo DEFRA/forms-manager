@@ -336,7 +336,7 @@ export async function copyForm(id, status, title, author) {
   }
 
   /**
-   * Create the metadata document
+   * Create the cloned metadata document
    * @type {FormMetadataDocument}
    */
   const clonedMetadata = {
@@ -355,12 +355,22 @@ export async function copyForm(id, status, title, author) {
     }
   }
 
-  const schema = getValidationSchema(definitionToCopy)
-  const clonedDefinition = { ...definitionToCopy, name: title }
-
-  delete clonedDefinition.metadata?.$$__formVersion
+  /**
+   * Create the cloned definition document
+   * @type {FormDefinition}
+   */
+  const clonedDefinition = {
+    ...definitionToCopy,
+    name: title,
+    metadata: {
+      ...definitionToCopy.metadata,
+      $$__formVersion: undefined
+    }
+  }
 
   // Validate the form definition
+  const schema = getValidationSchema(definitionToCopy)
+
   validate(clonedDefinition, schema)
 
   const session = client.startSession()
@@ -395,7 +405,7 @@ export async function copyForm(id, status, title, author) {
 }
 
 /**
- * @import { FormMetadataAuthor, FormMetadataDocument, FormMetadataInput, FormMetadata } from '@defra/forms-model'
+ * @import { FormMetadataAuthor, FormMetadataDocument, FormMetadataInput, FormMetadata, FormDefinition } from '@defra/forms-model'
  * @import { PartialFormMetadataDocument } from '~/src/api/types.js'
  * @import { ClientSession } from 'mongodb'
  */
