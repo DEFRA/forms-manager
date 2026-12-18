@@ -230,15 +230,6 @@ export async function copyPageOnDraftDefinition(
         )
       }
 
-      // Remove any condition
-      if (page.condition) {
-        delete page.condition
-      }
-      // Rename repeater (if exists)
-      if (hasRepeater(page)) {
-        page.repeat.options.name = randomId()
-      }
-
       const newPage = {
         ...page,
         id: newPageId,
@@ -252,10 +243,8 @@ export async function copyPageOnDraftDefinition(
             }))
           : []
       }
-      // Duplicate any lists used by any components
-      await duplicateLists(formId, formDraftDefinition, newPage, session)
-      // Add copied page (now that lists are in place, if any)
-      await formDefinition.addPage(formId, newPage, session, pageIdx + 1)
+
+      await copyPage(newPage, formId, pageIdx, formDraftDefinition, session)
 
       // Update the form metadata with the user who made the change
       const metadataDocument = await formMetadata.updateAudit(
@@ -285,6 +274,35 @@ export async function copyPageOnDraftDefinition(
   logger.info(`Created new page for form with ID ${formId}`)
 
   return { id: newPageId, title: newTitle, path: newPath }
+}
+
+/**
+ * @param {Page} newPage
+ * @param {string} formId
+ * @param {number} pageIdx
+ * @param {FormDefinition} formDraftDefinition
+ * @param {ClientSession} session
+ */
+async function copyPage(
+  newPage,
+  formId,
+  pageIdx,
+  formDraftDefinition,
+  session
+) {
+  // Remove any condition
+  if (newPage.condition) {
+    delete newPage.condition
+  }
+  // Rename repeater (if exists)
+  if (hasRepeater(newPage)) {
+    newPage.repeat.options.name = randomId()
+  }
+
+  // Duplicate any lists used by any components
+  await duplicateLists(formId, formDraftDefinition, newPage, session)
+  // Add copied page (now that lists are in place, if any)
+  await formDefinition.addPage(formId, newPage, session, pageIdx + 1)
 }
 
 /**
