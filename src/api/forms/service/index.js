@@ -320,6 +320,8 @@ export async function copyForm(id, status, title, author) {
   /** @type {FormMetadata | undefined} */
   let metadata
 
+  logger.info(`Copying '${status}' form with ID ${id}`)
+
   const metadataToCopy = await formMetadata.get(id)
   const definitionToCopy = await formDefinition.get(id, status)
 
@@ -355,6 +357,10 @@ export async function copyForm(id, status, title, author) {
     }
   }
 
+  logger.info(
+    `Copying '${status}' form metadata for form with ID ${id} as ${slug}`
+  )
+
   /**
    * Create the cloned definition document
    * @type {FormDefinition}
@@ -368,10 +374,18 @@ export async function copyForm(id, status, title, author) {
     }
   }
 
+  logger.info(
+    `Copying '${status}' form definition for form with ID ${id} as ${title}`
+  )
+
+  logger.info(`Validating copied form definition for form with ID ${id}`)
+
   // Validate the form definition
   const schema = getValidationSchema(definitionToCopy)
 
   validate(clonedDefinition, schema)
+
+  logger.info(`Validated copied form definition for form with ID ${id}`)
 
   const session = client.startSession()
   try {
@@ -392,6 +406,8 @@ export async function copyForm(id, status, title, author) {
       )
 
       await publishFormCreatedEvent(metadata)
+
+      logger.info(`Copied '${status}' form with ID ${id}`)
     })
   } finally {
     await session.endSession()
