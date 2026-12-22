@@ -2,12 +2,14 @@ import { Scopes, pagePayloadSchemaV2 } from '@defra/forms-model'
 
 import { reorderDraftFormDefinitionPages } from '~/src/api/forms/service/definition.js'
 import {
+  copyPageOnDraftDefinition,
   createPageOnDraftDefinition,
   deletePageOnDraftDefinition,
   patchFieldsOnDraftDefinitionPage
 } from '~/src/api/forms/service/page.js'
 import { getAuthor } from '~/src/helpers/get-author.js'
 import {
+  copyPagePayloadSchema,
   formByIdSchema,
   pageByIdSchema,
   patchPageSchema,
@@ -61,6 +63,33 @@ export default [
       validate: {
         params: formByIdSchema,
         payload: sortIdsSchema
+      }
+    }
+  },
+  {
+    method: 'POST',
+    path: '/forms/{id}/definition/draft/pages/{pageId}/copy',
+    /**
+     * @param {CopyPageRequest} request
+     */
+    handler(request) {
+      const { auth, params, payload } = request
+      const author = getAuthor(auth.credentials.user)
+
+      return copyPageOnDraftDefinition(
+        params.id,
+        params.pageId,
+        payload.title,
+        author
+      )
+    },
+    options: {
+      auth: {
+        scope: [`+${Scopes.FormEdit}`]
+      },
+      validate: {
+        params: pageByIdSchema,
+        payload: copyPagePayloadSchema
       }
     }
   },
@@ -122,6 +151,6 @@ export default [
 
 /**
  * @import { ServerRoute } from '@hapi/hapi'
- * @import { RequestPage, PatchPageRequest, SortDraftFormPagesRequest, DeletePageDraftFormRequest } from '~/src/api/types.js'
+ * @import { CopyPageRequest, RequestPage, PatchPageRequest, SortDraftFormPagesRequest, DeletePageDraftFormRequest } from '~/src/api/types.js'
  * @import { Page } from '@defra/forms-model'
  */

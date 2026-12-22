@@ -292,13 +292,14 @@ export async function deletePages(formId, predicate, session) {
  * @param {string} formId - the ID of the form
  * @param {Page} page - the new page
  * @param {ClientSession} session
+ * @param {number | undefined} [position] - the position to insert the page at
  * @returns {Promise<FormDefinition>}
  */
-export async function addPage(formId, page, session) {
+export async function addPage(formId, page, session, position) {
   logger.info(`Adding page on form ID ${formId}`)
 
   /** @type {UpdateCallback} */
-  const callback = (draft) => modifyAddPage(draft, page)
+  const callback = (draft) => modifyAddPage(draft, page, position)
 
   const result = await modifyDraft(formId, callback, session)
 

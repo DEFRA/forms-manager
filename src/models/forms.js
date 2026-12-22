@@ -93,6 +93,10 @@ export const patchPageSchema = Joi.object()
   .required()
   .min(1)
 
+export const copyPagePayloadSchema = Joi.object().keys({
+  title: pageSchemaV2.extract('title').required()
+})
+
 // Retrieve form by slug schema
 export const formBySlugSchema = Joi.object()
   .keys({

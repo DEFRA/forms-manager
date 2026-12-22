@@ -1,11 +1,20 @@
 import {
   AuditEventMessageType,
+  ControllerType,
   FormDefinitionRequestType
 } from '@defra/forms-model'
 import {
   buildDefinition,
+  buildFileUploadPage,
+  buildList,
+  buildListItem,
+  buildPaymentComponent,
   buildQuestionPage,
-  buildSummaryPage
+  buildRadioComponent,
+  buildRepeaterPage,
+  buildSummaryPage,
+  buildTerminalPage,
+  buildTextFieldComponent
 } from '@defra/forms-model/stubs'
 import Boom from '@hapi/boom'
 import { pino } from 'pino'
@@ -16,6 +25,7 @@ import { formMetadataDocument } from '~/src/api/forms/service/__stubs__/service.
 import { mockFormVersionDocument } from '~/src/api/forms/service/__stubs__/versioning.js'
 import * as definitionService from '~/src/api/forms/service/definition.js'
 import {
+  copyPageOnDraftDefinition,
   createPageOnDraftDefinition,
   deletePageOnDraftDefinition,
   getFormDefinitionPage,
@@ -25,7 +35,7 @@ import * as versioningService from '~/src/api/forms/service/versioning.js'
 import { empty as emptyFormWithSummary } from '~/src/api/forms/templates.js'
 import { getAuthor } from '~/src/helpers/get-author.js'
 import * as publishBase from '~/src/messaging/publish-base.js'
-import { prepareDb } from '~/src/mongo.js'
+import { client, prepareDb } from '~/src/mongo.js'
 
 jest.mock('~/src/helpers/get-author.js')
 jest.mock('~/src/api/forms/repositories/form-definition-repository.js')
@@ -199,10 +209,12 @@ describe('Page service', () => {
       })
 
       jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+      const startSessionSpy = jest.spyOn(client, 'startSession')
 
       await expect(
         createPageOnDraftDefinition('123', pageOneDuplicate, author)
       ).rejects.toThrow(Boom.conflict('Duplicate page path on Form ID 123'))
+      expect(startSessionSpy).not.toHaveBeenCalled()
     })
 
     it('should fail if no draft definition exists', async () => {
@@ -211,11 +223,13 @@ describe('Page service', () => {
         .mockRejectedValueOnce(Boom.notFound('Error'))
 
       const dbMetadataSpy = jest.spyOn(formMetadata, 'update')
+      const startSessionSpy = jest.spyOn(client, 'startSession')
 
       await expect(
         createPageOnDraftDefinition('123', buildQuestionPage({}), author)
       ).rejects.toThrow(Boom.notFound('Error'))
       expect(dbMetadataSpy).not.toHaveBeenCalled()
+      expect(startSessionSpy).not.toHaveBeenCalled()
     })
 
     it('should surface errors correctly', async () => {
@@ -412,6 +426,518 @@ describe('Page service', () => {
     })
   })
 
+  describe('copyPageOnDraftDefinition', () => {
+    const sourcePageId = 'd9c99072-d25d-4688-ab7d-3822cffe802b'
+    const otherPageId = '4b1e1c7e-5d2a-4c1b-9b6f-2f0a7c1e8d33'
+    const listId = 'eb68b22f-b6ba-4358-8cba-b61282fecdb1'
+    const newTitle = 'Copied page'
+
+    it('should copy a page and insert it after the source page', async () => {
+      const textField = buildTextFieldComponent({
+        id: 'c1a1b2c3-d4e5-4f60-8a7b-9c0d1e2f3a4b',
+        name: 'textField',
+        title: 'What is your name?'
+      })
+      const sourcePage = buildQuestionPage({
+        id: sourcePageId,
+        title: 'Source page',
+        path: '/source-page',
+        condition: 'some-condition',
+        components: [textField]
+      })
+      const definition1 = buildDefinition({
+        pages: [
+          buildQuestionPage({ id: otherPageId, path: '/other-page' }),
+          sourcePage,
+          summaryPage
+        ]
+      })
+
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+      const publishEventSpy = jest.spyOn(publishBase, 'publishEvent')
+
+      const result = await copyPageOnDraftDefinition(
+        id,
+        sourcePageId,
+        newTitle,
+        author
+      )
+
+      expect(result).toEqual({
+        id: expect.any(String),
+        title: newTitle,
+        path: '/copied-page'
+      })
+      expect(result.id).not.toBe(sourcePageId)
+
+      expect(formDefinition.addList).not.toHaveBeenCalled()
+      expect(formDefinition.addPage).toHaveBeenCalledTimes(1)
+      const [calledFormId, newPage, , position] = jest.mocked(
+        formDefinition.addPage
+      ).mock.calls[0]
+
+      expect(calledFormId).toBe(id)
+      expect(position).toBe(2)
+      expect(newPage).toEqual({
+        ...sourcePage,
+        condition: undefined,
+        id: result.id,
+        title: newTitle,
+        path: '/copied-page',
+        components: [
+          { ...textField, id: expect.any(String), name: expect.any(String) }
+        ]
+      })
+      expect(newPage).not.toHaveProperty('condition')
+
+      const [newComponent] = /** @type {ComponentDef[]} */ (
+        'components' in newPage ? newPage.components : []
+      )
+      expect(newComponent.id).not.toBe(textField.id)
+      expect(newComponent.name).not.toBe(textField.name)
+
+      expect(formMetadata.updateAudit).toHaveBeenCalledWith(
+        id,
+        author,
+        expect.anything()
+      )
+
+      const [auditMessage] = publishEventSpy.mock.calls[0]
+      expect(auditMessage).toMatchObject({
+        type: AuditEventMessageType.FORM_UPDATED
+      })
+      expect(auditMessage.data).toMatchObject({
+        requestType: FormDefinitionRequestType.COPY_PAGE
+      })
+      expect(auditMessage.data).toEqual(
+        expect.objectContaining({
+          payload: {
+            pageId: sourcePageId,
+            pageNum: 2,
+            pageType: ControllerType.Page,
+            pageComponentTypes: [textField.type],
+            newPageId: result.id,
+            newPageTitle: newTitle
+          }
+        })
+      )
+    })
+
+    it('should use the page controller as the page type in the audit event', async () => {
+      const sourcePage = buildFileUploadPage({
+        id: sourcePageId,
+        path: '/source-page'
+      })
+      const definition1 = buildDefinition({
+        pages: [sourcePage, summaryPage]
+      })
+
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+      const publishEventSpy = jest.spyOn(publishBase, 'publishEvent')
+
+      await copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+
+      const [, newPage, , position] = jest.mocked(formDefinition.addPage).mock
+        .calls[0]
+      expect(position).toBe(1)
+      expect(newPage).toMatchObject({
+        controller: ControllerType.FileUpload,
+        path: '/copied-page',
+        components: [{ id: expect.any(String) }]
+      })
+
+      const [auditMessage] = publishEventSpy.mock.calls[0]
+      expect(auditMessage.data).toMatchObject({
+        requestType: FormDefinitionRequestType.COPY_PAGE
+      })
+      expect(auditMessage.data).toEqual(
+        expect.objectContaining({
+          payload: {
+            pageId: sourcePageId,
+            pageNum: 1,
+            pageType: ControllerType.FileUpload,
+            pageComponentTypes: sourcePage.components.map((c) => c.type),
+            newPageId: newPage.id,
+            newPageTitle: newTitle
+          }
+        })
+      )
+    })
+
+    it('should copy the components of a page that has no next property', async () => {
+      const textField = buildTextFieldComponent({
+        id: 'c1a1b2c3-d4e5-4f60-8a7b-9c0d1e2f3a4b',
+        name: 'textField'
+      })
+      /** @type {Partial<PageTerminal>} */
+      const terminalPage = buildTerminalPage({
+        id: sourcePageId,
+        path: '/source-page',
+        components: [textField]
+      })
+      delete terminalPage.next
+      const sourcePage = /** @type {Page} */ (terminalPage)
+      const definition1 = buildDefinition({
+        pages: [sourcePage, summaryPage]
+      })
+
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+      const publishEventSpy = jest.spyOn(publishBase, 'publishEvent')
+
+      await copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+
+      const [, newPage] = jest.mocked(formDefinition.addPage).mock.calls[0]
+      expect(newPage).toMatchObject({
+        components: [
+          { ...textField, id: expect.any(String), name: expect.any(String) }
+        ]
+      })
+      const [newComponent] = /** @type {ComponentDef[]} */ (
+        'components' in newPage ? newPage.components : []
+      )
+      expect(newComponent.id).not.toBe(textField.id)
+      expect(newComponent.name).not.toBe(textField.name)
+      expect(formDefinition.addList).not.toHaveBeenCalled()
+
+      expect(newPage).not.toHaveProperty('next')
+
+      const [auditMessage] = publishEventSpy.mock.calls[0]
+      expect(auditMessage.data).toEqual(
+        expect.objectContaining({
+          payload: {
+            pageId: sourcePageId,
+            pageNum: 1,
+            pageType: ControllerType.Terminal,
+            pageComponentTypes: [textField.type],
+            newPageId: newPage.id,
+            newPageTitle: newTitle
+          }
+        })
+      )
+    })
+
+    it('should not add a components property when the source page has none', async () => {
+      /** @type {Partial<PageQuestion>} */
+      const pageWithoutComponents = buildQuestionPage({
+        id: sourcePageId,
+        path: '/source-page'
+      })
+      delete pageWithoutComponents.components
+      const definition1 = buildDefinition({
+        pages: [
+          /** @type {Page} */ (/** @type {unknown} */ (pageWithoutComponents)),
+          summaryPage
+        ]
+      })
+
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+      const publishEventSpy = jest.spyOn(publishBase, 'publishEvent')
+
+      await copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+
+      const [, newPage] = jest.mocked(formDefinition.addPage).mock.calls[0]
+      expect(newPage).not.toHaveProperty('components')
+      expect(newPage).toMatchObject({
+        id: expect.any(String),
+        path: '/copied-page'
+      })
+      expect(formDefinition.addList).not.toHaveBeenCalled()
+
+      const [auditMessage] = publishEventSpy.mock.calls[0]
+      expect(auditMessage.data).toEqual(
+        expect.objectContaining({
+          payload: {
+            pageId: sourcePageId,
+            pageNum: 1,
+            pageType: ControllerType.Page,
+            pageComponentTypes: [],
+            newPageId: newPage.id,
+            newPageTitle: newTitle
+          }
+        })
+      )
+    })
+
+    it('should duplicate any lists used by components on the copied page', async () => {
+      const listItemId = '0b6d2c1e-8a3f-4e5d-9c7b-1a2b3c4d5e6f'
+      const list = buildList({
+        id: listId,
+        name: 'originalListName',
+        title: 'Original list',
+        items: [buildListItem({ id: listItemId, text: 'Yes', value: 'yes' })]
+      })
+      const radio = buildRadioComponent({
+        id: 'a2b3c4d5-e6f7-4a8b-9c0d-1e2f3a4b5c6d',
+        name: 'radioField',
+        list: listId
+      })
+      const textField = buildTextFieldComponent({
+        id: 'c1a1b2c3-d4e5-4f60-8a7b-9c0d1e2f3a4b',
+        name: 'textField'
+      })
+      const sourcePage = buildQuestionPage({
+        id: sourcePageId,
+        path: '/source-page',
+        components: [radio, textField]
+      })
+      const definition1 = buildDefinition({
+        pages: [sourcePage, summaryPage],
+        lists: [list]
+      })
+
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+
+      await copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+
+      expect(formDefinition.addList).toHaveBeenCalledTimes(1)
+      const [listFormId, newList] = jest.mocked(formDefinition.addList).mock
+        .calls[0]
+      expect(listFormId).toBe(id)
+      expect(newList.id).not.toBe(listId)
+      expect(newList.name).not.toBe('originalListName')
+      expect(newList.items).toEqual([
+        { ...list.items[0], id: expect.any(String) }
+      ])
+      expect(newList.items[0].id).not.toBe(listItemId)
+
+      // The source list must be left untouched
+      expect(definition1.lists[0]).toEqual(
+        buildList({
+          id: listId,
+          name: 'originalListName',
+          title: 'Original list',
+          items: [buildListItem({ id: listItemId, text: 'Yes', value: 'yes' })]
+        })
+      )
+
+      const [, newPage] = jest.mocked(formDefinition.addPage).mock.calls[0]
+      const components = /** @type {ComponentDef[]} */ (
+        'components' in newPage ? newPage.components : []
+      )
+      const [newRadio, newTextField] = components
+
+      expect(newRadio).toMatchObject({
+        id: expect.any(String),
+        list: newList.id
+      })
+      expect(newRadio.id).not.toBe(radio.id)
+      expect(newRadio.name).not.toBe('radioField')
+      expect(newList.title).toBe(`List for question ${newRadio.name}`)
+      expect(newTextField.id).not.toBe(textField.id)
+      expect(newTextField.name).not.toBe('textField')
+
+      // Lists must exist before the page that references them is added
+      expect(
+        jest.mocked(formDefinition.addList).mock.invocationCallOrder[0]
+      ).toBeLessThan(
+        jest.mocked(formDefinition.addPage).mock.invocationCallOrder[0]
+      )
+    })
+
+    it('should give a repeater page a new repeater name', async () => {
+      const sourcePage = buildRepeaterPage({
+        id: sourcePageId,
+        path: '/source-page'
+      })
+      const originalRepeatName = sourcePage.repeat.options.name
+      const definition1 = buildDefinition({
+        pages: [sourcePage, summaryPage]
+      })
+
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+
+      await copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+
+      const [, newPage] = jest.mocked(formDefinition.addPage).mock.calls[0]
+      expect(newPage).toMatchObject({
+        controller: ControllerType.Repeat,
+        repeat: {
+          options: {
+            name: expect.any(String),
+            title: sourcePage.repeat.options.title
+          },
+          schema: sourcePage.repeat.schema
+        }
+      })
+      expect(
+        'repeat' in newPage ? newPage.repeat.options.name : undefined
+      ).not.toBe(originalRepeatName)
+    })
+
+    it('should fail if the page is a summary page', async () => {
+      const summary = buildSummaryPage({ id: sourcePageId })
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [summary]
+        })
+      )
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(
+        `Page with ID ${sourcePageId} on form with ID ${id} is summary or payment page so cannot be copied`
+      )
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+      expect(formMetadata.updateAudit).not.toHaveBeenCalled()
+    })
+
+    it('should fail if the page is a payment page', async () => {
+      const paymentPage = buildQuestionPage({
+        id: sourcePageId,
+        path: '/payment',
+        components: [buildPaymentComponent()]
+      })
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [paymentPage, summaryPage]
+        })
+      )
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(
+        `Page with ID ${sourcePageId} on form with ID ${id} is summary or payment page so cannot be copied`
+      )
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+      expect(formMetadata.updateAudit).not.toHaveBeenCalled()
+    })
+
+    it('should fail if a list used by a component does not exist', async () => {
+      const sourcePage = buildQuestionPage({
+        id: sourcePageId,
+        path: '/source-page',
+        components: [buildRadioComponent({ list: listId })]
+      })
+      const definition1 = buildDefinition({
+        pages: [sourcePage, summaryPage],
+        lists: []
+      })
+
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(definition1)
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(
+        `List with ID ${listId} not found on form with ID ${id}`
+      )
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+      expect(formMetadata.updateAudit).not.toHaveBeenCalled()
+    })
+
+    it('should fail if the page does not exist', async () => {
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [summaryPage]
+        })
+      )
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(
+        `Page with ID ${sourcePageId} not found on form with ID ${id}`
+      )
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+    })
+
+    it('should fail if the new path is a duplicate', async () => {
+      const existingPage = buildQuestionPage({
+        id: otherPageId,
+        path: '/copied-page'
+      })
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [existingPage, summaryPage]
+        })
+      )
+
+      const startSessionSpy = jest.spyOn(client, 'startSession')
+
+      await expect(
+        copyPageOnDraftDefinition(id, otherPageId, newTitle, author)
+      ).rejects.toThrow(Boom.conflict(`Duplicate page path on Form ID ${id}`))
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+      expect(startSessionSpy).not.toHaveBeenCalled()
+    })
+
+    it('should fail if no draft definition exists', async () => {
+      jest
+        .mocked(formDefinition.get)
+        .mockRejectedValueOnce(Boom.notFound('Error'))
+      const startSessionSpy = jest.spyOn(client, 'startSession')
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(Boom.notFound('Error'))
+      expect(startSessionSpy).not.toHaveBeenCalled()
+    })
+
+    it('should fail if the new title produces an empty path', async () => {
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [
+            buildQuestionPage({ id: sourcePageId, path: '/source-page' }),
+            summaryPage
+          ]
+        })
+      )
+      const startSessionSpy = jest.spyOn(client, 'startSession')
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, '!!!', author)
+      ).rejects.toThrow(
+        Boom.badRequest(
+          `Page with ID ${sourcePageId} has a title '!!!' which produces an invalid path on form with ID ${id}`
+        )
+      )
+      expect(startSessionSpy).not.toHaveBeenCalled()
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+    })
+
+    it('should end the session when the copy fails inside the transaction', async () => {
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [summaryPage]
+        })
+      )
+      const endSession = jest.fn().mockResolvedValue(undefined)
+      jest.spyOn(client, 'startSession').mockReturnValueOnce(
+        /** @type {any} */ ({
+          endSession,
+          withTransaction: jest.fn(
+            /** @param {() => Promise<void>} fn */
+            async (fn) => fn()
+          )
+        })
+      )
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(
+        `Page with ID ${sourcePageId} not found on form with ID ${id}`
+      )
+      expect(endSession).toHaveBeenCalledTimes(1)
+    })
+
+    it('should surface errors from the repository', async () => {
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [
+            buildQuestionPage({ id: sourcePageId, path: '/source-page' }),
+            summaryPage
+          ]
+        })
+      )
+      jest
+        .mocked(formDefinition.addPage)
+        .mockRejectedValueOnce(Boom.badRequest('Error'))
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(Boom.badRequest('Error'))
+      expect(formMetadata.updateAudit).not.toHaveBeenCalled()
+    })
+  })
+
   describe('deletePageOnDraftDefinition', () => {
     it('should delete the page', async () => {
       const dbDefinitionSpy = jest.spyOn(formDefinition, 'deletePage')
@@ -449,3 +975,7 @@ describe('Page service', () => {
     })
   })
 })
+
+/**
+ * @import { ComponentDef, Page, PageQuestion, PageTerminal } from '@defra/forms-model'
+ */
