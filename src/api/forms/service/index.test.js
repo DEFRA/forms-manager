@@ -1,4 +1,4 @@
-import { AuditEventMessageType } from '@defra/forms-model'
+import { AuditEventMessageType, FormStatus } from '@defra/forms-model'
 import { buildDefinition } from '@defra/forms-model/stubs'
 import Boom from '@hapi/boom'
 import { MongoServerError, ObjectId } from 'mongodb'
@@ -23,6 +23,7 @@ import {
   updateDraftFormDefinition
 } from '~/src/api/forms/service/definition.js'
 import {
+  copyForm,
   createForm,
   getForm,
   getFormBySlug,
@@ -226,6 +227,140 @@ describe('Forms service', () => {
       await expect(
         updateDraftFormDefinition('123', definition, author)
       ).rejects.toThrow(error)
+    })
+  })
+
+  describe('copyForm', () => {
+    const copyTitle = 'Copied test form'
+    let definitionToCopy
+
+    beforeEach(() => {
+      definitionToCopy = buildDefinition({
+        name: formMetadataDocument.title,
+        metadata: {
+          $$__formVersion: {
+            versionNumber: 7,
+            createdAt: dateUsedInFakeTime
+          }
+        }
+      })
+      jest.mocked(formDefinition.get).mockResolvedValue(definitionToCopy)
+      jest.mocked(formMetadata.create).mockResolvedValue({
+        acknowledged: true,
+        insertedId: new ObjectId(id)
+      })
+      jest.mocked(formDefinition.insert).mockResolvedValue()
+    })
+
+    it('should copy the metadata and definition and publish a copied event', async () => {
+      const result = await copyForm(id, FormStatus.Draft, copyTitle, author)
+
+      expect(result).toMatchObject({
+        id,
+        title: copyTitle,
+        slug: 'copied-test-form',
+        draft: {
+          createdAt: dateUsedInFakeTime,
+          createdBy: author,
+          updatedAt: dateUsedInFakeTime,
+          updatedBy: author
+        },
+        createdBy: author,
+        updatedBy: author
+      })
+      expect(formMetadata.get).toHaveBeenCalledWith(id)
+      expect(formDefinition.get).toHaveBeenCalledWith(id, FormStatus.Draft)
+
+      const [metadataDocument, metadataSession] = jest.mocked(
+        formMetadata.create
+      ).mock.calls[0]
+      expect(metadataDocument).toMatchObject({
+        title: copyTitle,
+        slug: 'copied-test-form',
+        lastVersionNumber: 0,
+        live: undefined,
+        termsAndConditionsAgreed: undefined,
+        createdAt: dateUsedInFakeTime,
+        createdBy: author,
+        updatedAt: dateUsedInFakeTime,
+        updatedBy: author
+      })
+
+      const [definitionId, clonedDefinition, definitionSession, schema] =
+        jest.mocked(formDefinition.insert).mock.calls[0]
+      expect(definitionId).toBe(id)
+      expect(clonedDefinition.name).toBe(copyTitle)
+      expect(clonedDefinition.metadata?.$$__formVersion).toBeUndefined()
+      expect(definitionSession).toBe(metadataSession)
+      expect(schema).toBeDefined()
+
+      expect(publishEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: AuditEventMessageType.FORM_COPIED,
+          createdBy: author
+        })
+      )
+    })
+
+    it('should preserve the source metadata fields not reset for a copy', async () => {
+      await copyForm(id, FormStatus.Live, copyTitle, author)
+
+      expect(formMetadata.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          organisation: formMetadataDocument.organisation,
+          teamName: formMetadataDocument.teamName,
+          teamEmail: formMetadataDocument.teamEmail
+        }),
+        expect.anything()
+      )
+    })
+
+    it('should throw when source metadata cannot be retrieved', async () => {
+      const error = Boom.notFound("Form with ID 'not-found' not found")
+      jest.mocked(formMetadata.get).mockRejectedValueOnce(error)
+
+      await expect(
+        copyForm('not-found', FormStatus.Draft, copyTitle, author)
+      ).rejects.toThrow(error)
+    })
+
+    it('should throw when source definition cannot be retrieved', async () => {
+      const error = new Error('Definition unavailable')
+      jest.mocked(formDefinition.get).mockRejectedValueOnce(error)
+
+      await expect(
+        copyForm(id, FormStatus.Live, copyTitle, author)
+      ).rejects.toThrow(error)
+    })
+
+    it('should throw an error when the copied definition is invalid', async () => {
+      // @ts-expect-error - Allow invalid form definition for test
+      jest.mocked(formDefinition.get).mockResolvedValueOnce({})
+
+      await expect(
+        copyForm(id, FormStatus.Draft, copyTitle, author)
+      ).rejects.toThrow(InvalidFormDefinitionError)
+      expect(formMetadata.create).not.toHaveBeenCalled()
+    })
+
+    it('should throw an error when metadata creation fails', async () => {
+      jest
+        .mocked(formMetadata.create)
+        .mockRejectedValueOnce(new Error('Metadata write failed'))
+
+      await expect(
+        copyForm(id, FormStatus.Draft, copyTitle, author)
+      ).rejects.toThrow('Metadata write failed')
+    })
+
+    it('should throw an error when definition insertion fails', async () => {
+      jest
+        .mocked(formDefinition.insert)
+        .mockRejectedValueOnce(new Error('Definition write failed'))
+
+      await expect(
+        copyForm(id, FormStatus.Draft, copyTitle, author)
+      ).rejects.toThrow('Definition write failed')
     })
   })
 

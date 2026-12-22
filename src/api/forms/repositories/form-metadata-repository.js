@@ -168,7 +168,7 @@ export async function listWithVersions(options) {
 export async function get(formId, session) {
   logger.info(`Getting form with ID ${formId}`)
 
-  const coll = /** @satisfies {Collection<Partial<FormMetadataDocument>>} */ (
+  const coll = /** @satisfies {Collection<FormMetadataDocument>} */ (
     db.collection(METADATA_COLLECTION_NAME)
   )
 

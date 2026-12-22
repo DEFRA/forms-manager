@@ -28,6 +28,7 @@ import { sendNotification } from '~/src/lib/notify.js'
 import { getFormMetadataAuditMessages } from '~/src/messaging/mappers/form-events-bulk.js'
 import {
   bulkPublishEvents,
+  publishFormCopiedEvent,
   publishFormCreatedEvent,
   publishFormDraftDeletedEvent,
   publishFormTitleUpdatedEvent
@@ -157,8 +158,12 @@ export async function createForm(metadataInput, author) {
       metadata = mapForm({ ...document, _id })
 
       // Create the draft form definition
-      // prettier-ignore
-      await formDefinition.insert(metadata.id, definition, session, formDefinitionV2Schema)
+      await formDefinition.insert(
+        metadata.id,
+        definition,
+        session,
+        formDefinitionV2Schema
+      )
 
       await publishFormCreatedEvent(metadata)
     })
@@ -306,7 +311,122 @@ From the Defra forms team`
 }
 
 /**
- * @import { FormMetadataAuthor, FormMetadataDocument, FormMetadataInput, FormMetadata } from '@defra/forms-model'
+ * Copies an existing form
+ * @param {string} id - the form ID to copy
+ * @param {FormStatus} status - the status of the form to copy
+ * @param {string} title - the title of the new form
+ * @param {FormMetadataAuthor} author - the author details
+ */
+export async function copyForm(id, status, title, author) {
+  /** @type {FormMetadata | undefined} */
+  let metadata
+
+  logger.info(`Copying '${status}' form with ID ${id}`)
+
+  const metadataToCopy = await formMetadata.get(id)
+  const definitionToCopy = await formDefinition.get(id, status)
+
+  // Create the slug
+  const slug = slugify(title)
+  const now = new Date()
+
+  const copiedKeys = {
+    ...metadataToCopy,
+    _id: undefined,
+    lastVersionNumber: 0,
+    live: undefined,
+    termsAndConditionsAgreed: undefined
+  }
+
+  /**
+   * Create the cloned metadata document
+   * @type {FormMetadataDocument}
+   */
+  const clonedMetadata = {
+    ...copiedKeys,
+    title,
+    slug,
+    createdAt: now,
+    createdBy: author,
+    updatedAt: now,
+    updatedBy: author,
+    draft: {
+      createdAt: now,
+      createdBy: author,
+      updatedAt: now,
+      updatedBy: author
+    }
+  }
+
+  logger.info(
+    `Copying '${status}' form metadata for form with ID ${id} as ${slug}`
+  )
+
+  /**
+   * Create the cloned definition document
+   * @type {FormDefinition}
+   */
+  const clonedDefinition = {
+    ...definitionToCopy,
+    name: title,
+    metadata: {
+      ...definitionToCopy.metadata,
+      $$__formVersion: undefined
+    }
+  }
+
+  logger.info(
+    `Copying '${status}' form definition for form with ID ${id} as ${title}`
+  )
+
+  logger.info(`Validating copied form definition for form with ID ${id}`)
+
+  // Validate the form definition
+  const schema = getValidationSchema(definitionToCopy)
+
+  validate(clonedDefinition, schema)
+
+  logger.info(`Validated copied form definition for form with ID ${id}`)
+
+  const session = client.startSession()
+  try {
+    await session.withTransaction(async () => {
+      // Create the metadata document
+      const { insertedId: _id } = await formMetadata.create(
+        clonedMetadata,
+        session
+      )
+      metadata = mapForm({ ...clonedMetadata, _id })
+
+      // Create the draft form definition
+      await formDefinition.insert(
+        metadata.id,
+        clonedDefinition,
+        session,
+        schema
+      )
+
+      await publishFormCopiedEvent(metadata, {
+        sourceFormId: id,
+        sourceTitle: metadataToCopy.title,
+        sourceStatus: status
+      })
+
+      logger.info(`Copied '${status}' form with ID ${id}`)
+    })
+  } finally {
+    await session.endSession()
+  }
+
+  if (!metadata) {
+    throw Boom.badRequest('No metadata created in the transaction')
+  }
+
+  return metadata
+}
+
+/**
+ * @import { FormMetadataAuthor, FormMetadataDocument, FormMetadataInput, FormMetadata, FormDefinition } from '@defra/forms-model'
  * @import { PartialFormMetadataDocument } from '~/src/api/types.js'
  * @import { ClientSession } from 'mongodb'
  */
