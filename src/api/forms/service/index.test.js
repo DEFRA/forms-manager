@@ -252,7 +252,7 @@ describe('Forms service', () => {
       jest.mocked(formDefinition.insert).mockResolvedValue()
     })
 
-    it('should copy the metadata and definition and publish a created event', async () => {
+    it('should copy the metadata and definition and publish a copied event', async () => {
       const result = await copyForm(id, FormStatus.Draft, copyTitle, author)
 
       expect(result).toMatchObject({
@@ -296,7 +296,7 @@ describe('Forms service', () => {
 
       expect(publishEvent).toHaveBeenCalledWith(
         expect.objectContaining({
-          type: AuditEventMessageType.FORM_CREATED,
+          type: AuditEventMessageType.FORM_COPIED,
           createdBy: author
         })
       )
