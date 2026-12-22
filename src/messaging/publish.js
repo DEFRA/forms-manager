@@ -8,6 +8,7 @@ import Joi from 'joi'
 import { mapForm } from '~/src/api/forms/service/shared.js'
 import {
   deletedFormSecretMapper,
+  formCopiedEventMapper,
   formCreatedEventMapper,
   formDraftCreatedFromLiveMapper,
   formDraftDeletedMapper,
@@ -39,6 +40,24 @@ async function validateAndPublishEvent(auditMessage) {
  */
 export async function publishFormCreatedEvent(metadata) {
   const auditMessage = formCreatedEventMapper(metadata)
+
+  return validateAndPublishEvent(auditMessage)
+}
+
+/**
+ * Publish form copied event
+ * @param {FormMetadata} metadata
+ * @param {Pick<FormCopiedMessageData, 'sourceFormId' | 'sourceTitle' | 'sourceStatus'>} sourceForm
+ */
+export async function publishFormCopiedEvent(
+  metadata,
+  { sourceFormId, sourceTitle, sourceStatus }
+) {
+  const auditMessage = formCopiedEventMapper(metadata, {
+    sourceFormId,
+    sourceTitle,
+    sourceStatus
+  })
 
   return validateAndPublishEvent(auditMessage)
 }
@@ -267,7 +286,7 @@ export async function publishSavedFormSecretEvent(
 }
 
 /**
- * Publish saved form secret event
+ * Publish deleted form secret event
  * @param {WithId<Partial<FormMetadataDocument>>} metadataDocument
  * @param {string} secretName
  * @param {FormMetadataAuthor} author
@@ -284,6 +303,6 @@ export async function publishDeletedFormSecretEvent(
 }
 
 /**
- * @import { ChangesMessageData, FormDefinition, FormMetadataAuthor, FormMetadataDocument, FormOptionChanges, AuditEventMessageType, FormMetadata, AuditMessage, AuditUser, FormDefinitionS3Meta, FormOutputChanges } from '@defra/forms-model'
+ * @import { ChangesMessageData, FormDefinition, FormMetadataAuthor, FormMetadataDocument, FormOptionChanges, AuditEventMessageType, FormMetadata, AuditMessage, AuditUser, FormDefinitionS3Meta, FormOutputChanges, FormCopiedMessageData } from '@defra/forms-model'
  * @import { WithId } from 'mongodb'
  */

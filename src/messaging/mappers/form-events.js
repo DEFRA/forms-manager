@@ -42,6 +42,43 @@ export function formCreatedEventMapper(metadata) {
 
 /**
  * @param {FormMetadata} metadata
+ * @param {Pick<FormCopiedMessageData, 'sourceFormId' | 'sourceTitle' | 'sourceStatus'>} sourceForm
+ * @returns {FormCopiedMessage}
+ */
+export function formCopiedEventMapper(
+  metadata,
+  { sourceFormId, sourceTitle, sourceStatus }
+) {
+  /** @type {FormCopiedMessageData} */
+  const data = {
+    formId: metadata.id,
+    slug: metadata.slug,
+    title: metadata.title,
+    sourceFormId,
+    sourceTitle,
+    sourceStatus,
+    organisation: metadata.organisation,
+    teamName: metadata.teamName,
+    teamEmail: metadata.teamEmail
+  }
+  return {
+    schemaVersion: AuditEventMessageSchemaVersion.V1,
+    category: AuditEventMessageCategory.FORM,
+    source: AuditEventMessageSource.FORMS_MANAGER,
+    type: AuditEventMessageType.FORM_COPIED,
+    entityId: metadata.id,
+    createdAt: metadata.createdAt,
+    createdBy: {
+      id: metadata.createdBy.id,
+      displayName: metadata.createdBy.displayName
+    },
+    data,
+    messageCreatedAt: new Date()
+  }
+}
+
+/**
+ * @param {FormMetadata} metadata
  * @param {FormMetadata} oldMetadata
  * @returns {FormTitleUpdatedMessage}
  */
@@ -607,6 +644,6 @@ export function formOfflineUpdatedMapper(metadata, updatedForm) {
 }
 
 /**
- * @import { ChangesMessageData, FormStatus, FormDefinitionS3Meta, FormOptionChanges, FormOptionUpdatedMessage, FormUpdatedMessage, FormDefinitionRequestType, FormOfflineUpdatedMessage, FormDraftDeletedMessage, AuditUser, FormTitleUpdatedMessageData, FormOrganisationUpdatedMessage, FormOrganisationUpdatedMessageData, FormMetadata, FormCreatedMessage, FormCreatedMessageData, FormTitleUpdatedMessage, FormTeamNameUpdatedMessage, FormTeamNameUpdatedMessageData, FormTeamEmailUpdatedMessage, FormTeamEmailUpdatedMessageData, FormPrivacyNoticeUpdatedMessage, FormPrivacyNoticeUpdatedMessageData, FormTermsAndConditionsAgreedMessage, FormTermsAndConditionsAgreedMessageData, FormSubmissionGuidanceUpdatedMessage, FormSubmissionGuidanceUpdatedMessageData, FormNotificationEmailUpdatedMessage, FormNotificationEmailUpdatedMessageData, FormSupportContactUpdatedMessage, FormSupportContactUpdatedMessageData, FormLiveCreatedFromDraftMessage, FormDraftCreatedFromLiveMessage, FormMigratedMessage, FormSecretDeletedMessage, FormSecretSavedMessage, FormOfflineUpdatedMessageData, FormOutputChanges } from '@defra/forms-model'
+ * @import { ChangesMessageData, FormDefinitionS3Meta, FormOptionChanges, FormOptionUpdatedMessage, FormUpdatedMessage, FormDefinitionRequestType, FormOfflineUpdatedMessage, FormDraftDeletedMessage, AuditUser, FormTitleUpdatedMessageData, FormOrganisationUpdatedMessage, FormOrganisationUpdatedMessageData, FormMetadata, FormCreatedMessage, FormCreatedMessageData, FormCopiedMessage, FormCopiedMessageData, FormTitleUpdatedMessage, FormTeamNameUpdatedMessage, FormTeamNameUpdatedMessageData, FormTeamEmailUpdatedMessage, FormTeamEmailUpdatedMessageData, FormPrivacyNoticeUpdatedMessage, FormPrivacyNoticeUpdatedMessageData, FormTermsAndConditionsAgreedMessage, FormTermsAndConditionsAgreedMessageData, FormSubmissionGuidanceUpdatedMessage, FormSubmissionGuidanceUpdatedMessageData, FormNotificationEmailUpdatedMessage, FormNotificationEmailUpdatedMessageData, FormSupportContactUpdatedMessage, FormSupportContactUpdatedMessageData, FormLiveCreatedFromDraftMessage, FormDraftCreatedFromLiveMessage, FormMigratedMessage, FormSecretDeletedMessage, FormSecretSavedMessage, FormOfflineUpdatedMessageData, FormOutputChanges } from '@defra/forms-model'
  * @import { PartialFormMetadataDocument } from '~/src/api/types.js'
  */

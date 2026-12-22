@@ -28,6 +28,7 @@ import { sendNotification } from '~/src/lib/notify.js'
 import { getFormMetadataAuditMessages } from '~/src/messaging/mappers/form-events-bulk.js'
 import {
   bulkPublishEvents,
+  publishFormCopiedEvent,
   publishFormCreatedEvent,
   publishFormDraftDeletedEvent,
   publishFormTitleUpdatedEvent
@@ -405,7 +406,11 @@ export async function copyForm(id, status, title, author) {
         schema
       )
 
-      await publishFormCreatedEvent(metadata)
+      await publishFormCopiedEvent(metadata, {
+        sourceFormId: id,
+        sourceTitle: metadataToCopy.title,
+        sourceStatus: status
+      })
 
       logger.info(`Copied '${status}' form with ID ${id}`)
     })
