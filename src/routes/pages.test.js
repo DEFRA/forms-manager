@@ -1,3 +1,5 @@
+import { Scopes } from '@defra/forms-model'
+
 import {
   buildDefinition,
   buildQuestionPage,
@@ -254,6 +256,21 @@ describe('Pages route', () => {
           source: 'payload'
         }
       })
+    })
+
+    test('Testing POST /forms/{id}/definition/draft/pages/{pageId}/copy without FormEdit scope returns 403 Forbidden', async () => {
+      const response = await server.inject({
+        method: 'POST',
+        url: `/forms/${id}/definition/draft/pages/${pageId}/copy`,
+        payload: { title: 'Copied page' },
+        auth: {
+          ...auth,
+          credentials: { ...auth.credentials, scope: [Scopes.FormRead] }
+        }
+      })
+
+      expect(response.statusCode).toBe(403)
+      expect(copyPageOnDraftDefinition).not.toHaveBeenCalled()
     })
 
     test('Testing POST /forms/{id}/definition/draft/pages/{pageId}/copy with unknown keys returns validation errors', async () => {

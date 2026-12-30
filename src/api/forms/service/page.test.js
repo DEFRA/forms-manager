@@ -781,6 +781,25 @@ describe('Page service', () => {
       expect(formMetadata.updateAudit).not.toHaveBeenCalled()
     })
 
+    it('should fail if the page is a summary page with a confirmation email', async () => {
+      const summary = /** @type {Page} */ (
+        /** @type {unknown} */ ({
+          ...buildSummaryPage({ id: sourcePageId }),
+          controller: ControllerType.SummaryWithConfirmationEmail
+        })
+      )
+      jest
+        .mocked(formDefinition.get)
+        .mockResolvedValueOnce(buildDefinition({ pages: [summary] }))
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow(
+        `Page with ID ${sourcePageId} on form with ID ${id} is summary or payment page so cannot be copied`
+      )
+      expect(formDefinition.addPage).not.toHaveBeenCalled()
+    })
+
     it('should fail if the page is a payment page', async () => {
       const paymentPage = buildQuestionPage({
         id: sourcePageId,
@@ -871,27 +890,30 @@ describe('Page service', () => {
       expect(startSessionSpy).not.toHaveBeenCalled()
     })
 
-    it('should fail if the new title produces an empty path', async () => {
-      jest.mocked(formDefinition.get).mockResolvedValueOnce(
-        buildDefinition({
-          pages: [
-            buildQuestionPage({ id: sourcePageId, path: '/source-page' }),
-            summaryPage
-          ]
-        })
-      )
-      const startSessionSpy = jest.spyOn(client, 'startSession')
-
-      await expect(
-        copyPageOnDraftDefinition(id, sourcePageId, '!!!', author)
-      ).rejects.toThrow(
-        Boom.badRequest(
-          `Page with ID ${sourcePageId} has a title '!!!' which produces an invalid path on form with ID ${id}`
+    it.each(['!!!', ''])(
+      'should fail if the new title %p produces an empty path',
+      async (emptyTitle) => {
+        jest.mocked(formDefinition.get).mockResolvedValueOnce(
+          buildDefinition({
+            pages: [
+              buildQuestionPage({ id: sourcePageId, path: '/source-page' }),
+              summaryPage
+            ]
+          })
         )
-      )
-      expect(startSessionSpy).not.toHaveBeenCalled()
-      expect(formDefinition.addPage).not.toHaveBeenCalled()
-    })
+        const startSessionSpy = jest.spyOn(client, 'startSession')
+
+        await expect(
+          copyPageOnDraftDefinition(id, sourcePageId, emptyTitle, author)
+        ).rejects.toThrow(
+          Boom.badRequest(
+            `Page with ID ${sourcePageId} has a title '${emptyTitle}' which produces an invalid path on form with ID ${id}`
+          )
+        )
+        expect(startSessionSpy).not.toHaveBeenCalled()
+        expect(formDefinition.addPage).not.toHaveBeenCalled()
+      }
+    )
 
     it('should end the session when the copy fails inside the transaction', async () => {
       jest.mocked(formDefinition.get).mockResolvedValueOnce(
@@ -915,6 +937,35 @@ describe('Page service', () => {
       ).rejects.toThrow(
         `Page with ID ${sourcePageId} not found on form with ID ${id}`
       )
+      expect(endSession).toHaveBeenCalledTimes(1)
+    })
+
+    it('should fail and end the session if the audit event cannot be published', async () => {
+      jest.mocked(formDefinition.get).mockResolvedValueOnce(
+        buildDefinition({
+          pages: [
+            buildQuestionPage({ id: sourcePageId, path: '/source-page' }),
+            summaryPage
+          ]
+        })
+      )
+      const endSession = jest.fn().mockResolvedValue(undefined)
+      jest.spyOn(client, 'startSession').mockReturnValueOnce(
+        /** @type {any} */ ({
+          endSession,
+          withTransaction: jest.fn(
+            /** @param {() => Promise<void>} fn */
+            async (fn) => fn()
+          )
+        })
+      )
+      jest
+        .mocked(publishBase.publishEvent)
+        .mockRejectedValueOnce(new Error('SNS unavailable'))
+
+      await expect(
+        copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+      ).rejects.toThrow('SNS unavailable')
       expect(endSession).toHaveBeenCalledTimes(1)
     })
 

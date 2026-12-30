@@ -837,6 +837,262 @@
       "response": []
     },
     {
+      "name": "/forms/:form_id/definition/draft/pages/:page_id/copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"page is copied\", function () {",
+              "    pm.response.to.have.status(200);",
+              "    const response = pm.response.json()",
+              "    pm.expect(response.title).to.eq('What is your address? (copy)')",
+              "    pm.expect(response.path).to.eq('/what-is-your-address-copy')",
+              "    pm.expect(response.id).to.be.a('String')",
+              "    pm.expect(response.id).to.not.eq(pm.collectionVariables.get('page_id'))",
+              "    pm.collectionVariables.set('copied_page_id', response.id)",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"title\": \"What is your address? (copy)\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{root}}/forms/{{form_id}}/definition/draft/pages/{{page_id}}/copy",
+          "host": [
+            "{{root}}"
+          ],
+          "path": [
+            "forms",
+            "{{form_id}}",
+            "definition",
+            "draft",
+            "pages",
+            "{{page_id}}",
+            "copy"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "/forms/:form_id/definition/draft after page copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"copy is saved after its source with its own questions and list\", function () {",
+              "    pm.response.to.have.status(200);",
+              "    const { pages, lists } = pm.response.json()",
+              "    const sourceIdx = pages.findIndex(({ id }) => id === pm.collectionVariables.get('page_id'))",
+              "    const source = pages[sourceIdx]",
+              "    const copy = pages[sourceIdx + 1]",
+              "    pm.expect(copy.id).to.eq(pm.collectionVariables.get('copied_page_id'))",
+              "    pm.expect(copy.components.map(({ title }) => title)).to.eql(source.components.map(({ title }) => title))",
+              "",
+              "    const ids = [...source.components, ...copy.components].map(({ id }) => id)",
+              "    const names = [...source.components, ...copy.components].map(({ name }) => name)",
+              "    pm.expect(new Set(ids).size).to.eq(ids.length)",
+              "    pm.expect(new Set(names).size).to.eq(names.length)",
+              "",
+              "    const sourceRadios = source.components.find(({ type }) => type === 'RadiosField')",
+              "    const copiedRadios = copy.components.find(({ type }) => type === 'RadiosField')",
+              "    const sourceList = lists.find(({ id }) => id === sourceRadios.list)",
+              "    const copiedList = lists.find(({ id }) => id === copiedRadios.list)",
+              "    pm.expect(copiedList.id).to.not.eq(sourceList.id)",
+              "    pm.expect(copiedList.items.map(({ text, value }) => [text, value])).to.eql(sourceList.items.map(({ text, value }) => [text, value]))",
+              "",
+              "    pm.collectionVariables.set('page_count_after_copy', pages.length)",
+              "    pm.collectionVariables.set('list_count_after_copy', lists.length)",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {}
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              ""
+            ],
+            "type": "text/javascript",
+            "packages": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{root}}/forms/{{form_id}}/definition/draft",
+          "host": [
+            "{{root}}"
+          ],
+          "path": [
+            "forms",
+            "{{form_id}}",
+            "definition",
+            "draft"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Conflict /forms/:form_id/definition/draft/pages/:page_id/copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"copy with a title already used is refused\", function () {",
+              "    pm.response.to.have.status(409);",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"title\": \"What is your address? (copy)\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{root}}/forms/{{form_id}}/definition/draft/pages/{{page_id}}/copy",
+          "host": [
+            "{{root}}"
+          ],
+          "path": [
+            "forms",
+            "{{form_id}}",
+            "definition",
+            "draft",
+            "pages",
+            "{{page_id}}",
+            "copy"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "Not found /forms/:form_id/definition/draft/pages/:page_id/copy",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"copy of an unknown page is refused\", function () {",
+              "    pm.response.to.have.status(404);",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "POST",
+        "header": [],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n    \"title\": \"Unknown page (copy)\"\n}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        },
+        "url": {
+          "raw": "{{root}}/forms/{{form_id}}/definition/draft/pages/00000000-0000-4000-8000-000000000000/copy",
+          "host": [
+            "{{root}}"
+          ],
+          "path": [
+            "forms",
+            "{{form_id}}",
+            "definition",
+            "draft",
+            "pages",
+            "00000000-0000-4000-8000-000000000000",
+            "copy"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
+      "name": "/forms/:form_id/definition/draft after refused page copies",
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "exec": [
+              "pm.test(\"refused copies leave no page or list behind\", function () {",
+              "    pm.response.to.have.status(200);",
+              "    const { pages, lists } = pm.response.json()",
+              "    pm.expect(pages).to.have.lengthOf(pm.collectionVariables.get('page_count_after_copy'))",
+              "    pm.expect(lists).to.have.lengthOf(pm.collectionVariables.get('list_count_after_copy'))",
+              "});"
+            ],
+            "type": "text/javascript",
+            "packages": {}
+          }
+        },
+        {
+          "listen": "prerequest",
+          "script": {
+            "exec": [
+              ""
+            ],
+            "type": "text/javascript",
+            "packages": {}
+          }
+        }
+      ],
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{root}}/forms/{{form_id}}/definition/draft",
+          "host": [
+            "{{root}}"
+          ],
+          "path": [
+            "forms",
+            "{{form_id}}",
+            "definition",
+            "draft"
+          ]
+        }
+      },
+      "response": []
+    },
+    {
       "name": "/forms/:form_id/definition/draft/pages/:page_id/components/:component_id",
       "event": [
         {
