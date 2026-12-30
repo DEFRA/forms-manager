@@ -7,6 +7,7 @@ import {
   FormStatus,
   getErrorMessage,
   hasComponentsEvenIfNoNext,
+  hasFormField,
   hasRepeater,
   isPaymentPage,
   isSummaryPage,
@@ -228,15 +229,18 @@ export async function copyPageOnDraftDefinition(
 
       pageTypeCopyGuard(page, formId)
 
+      const questionToRename = getQuestionUsedAsTitle(page)
+
       const newPage = {
         ...page,
         id: newPageId,
-        title: newTitle,
+        title: questionToRename ? '' : newTitle,
         path: newPath,
         ...(hasComponentsEvenIfNoNext(page)
           ? {
               components: page.components.map((component) => ({
                 ...component,
+                ...(component === questionToRename ? { title: newTitle } : {}),
                 id: randomUUID(),
                 name: randomId()
               }))
@@ -256,7 +260,7 @@ export async function copyPageOnDraftDefinition(
       // Audit the page copy event
       await publishFormUpdatedEvent(
         metadataDocument,
-        createCopyPageEventPayload(pageId, pageIdx, page, newPage),
+        createCopyPageEventPayload(pageId, pageIdx, page, newPageId, newTitle),
         FormDefinitionRequestType.COPY_PAGE
       )
     })
@@ -274,6 +278,19 @@ export async function copyPageOnDraftDefinition(
   logger.info(`Created new page for form with ID ${formId}`)
 
   return { id: newPageId, title: newTitle, path: newPath }
+}
+
+/**
+ * A page without a heading is known by the title of its first question, so
+ * that question takes the new title when the page is copied
+ * @param {Page} page
+ * @returns {ComponentDef | undefined} undefined if the page has a heading
+ */
+function getQuestionUsedAsTitle(page) {
+  if (page.title || !hasComponentsEvenIfNoNext(page)) {
+    return undefined
+  }
+  return page.components.find(hasFormField)
 }
 
 /**
@@ -378,9 +395,16 @@ async function duplicateLists(formId, definition, newPage, session) {
  * @param {string} pageId
  * @param {number} pageIdx
  * @param {Page} page
- * @param {Page} newPage
+ * @param {string} newPageId
+ * @param {string} newPageTitle
  */
-function createCopyPageEventPayload(pageId, pageIdx, page, newPage) {
+function createCopyPageEventPayload(
+  pageId,
+  pageIdx,
+  page,
+  newPageId,
+  newPageTitle
+) {
   return {
     pageId,
     pageNum: pageIdx + 1,
@@ -388,8 +412,8 @@ function createCopyPageEventPayload(pageId, pageIdx, page, newPage) {
     pageComponentTypes: hasComponentsEvenIfNoNext(page)
       ? page.components.map((component) => component.type)
       : [],
-    newPageId: newPage.id,
-    newPageTitle: newPage.title
+    newPageId,
+    newPageTitle
   }
 }
 
@@ -435,6 +459,6 @@ export async function deletePageOnDraftDefinition(formId, pageId, author) {
 }
 
 /**
- * @import { FormDefinition, List, Page, FormMetadataAuthor, PageSummary } from '@defra/forms-model'
+ * @import { ComponentDef, FormDefinition, List, Page, FormMetadataAuthor, PageSummary } from '@defra/forms-model'
  * @import { ClientSession } from 'mongodb'
  */
