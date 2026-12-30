@@ -8,6 +8,7 @@ import {
   buildFileUploadPage,
   buildList,
   buildListItem,
+  buildMarkdownComponent,
   buildPaymentComponent,
   buildQuestionPage,
   buildRadioComponent,
@@ -521,6 +522,76 @@ describe('Page service', () => {
           }
         })
       )
+    })
+
+    it('should add the new title to the question when the page has no heading', async () => {
+      const guidance = buildMarkdownComponent({
+        id: 'c4d5e6f7-a8b9-4c0d-9e2f-3a4b5c6d7e8f',
+        title: 'Guidance'
+      })
+      const textField = buildTextFieldComponent({
+        id: 'c1a1b2c3-d4e5-4f60-8a7b-9c0d1e2f3a4b',
+        title: 'What is your name?'
+      })
+      const sourcePage = buildQuestionPage({
+        id: sourcePageId,
+        title: '',
+        path: '/what-is-your-name',
+        components: [guidance, textField]
+      })
+      jest
+        .mocked(formDefinition.get)
+        .mockResolvedValueOnce(
+          buildDefinition({ pages: [sourcePage, summaryPage] })
+        )
+      const publishEventSpy = jest.spyOn(publishBase, 'publishEvent')
+      const questionTitle = 'What is your name? (copy)'
+
+      const result = await copyPageOnDraftDefinition(
+        id,
+        sourcePageId,
+        questionTitle,
+        author
+      )
+
+      const [, newPage] = jest.mocked(formDefinition.addPage).mock.calls[0]
+      expect(newPage).toMatchObject({
+        title: '',
+        path: '/what-is-your-name-copy',
+        components: [{ title: 'Guidance' }, { title: questionTitle }]
+      })
+      expect(textField.title).toBe('What is your name?')
+      expect(result).toMatchObject({
+        title: questionTitle,
+        path: '/what-is-your-name-copy'
+      })
+
+      const [auditMessage] = publishEventSpy.mock.calls[0]
+      expect(auditMessage.data).toMatchObject({
+        payload: { newPageTitle: questionTitle }
+      })
+    })
+
+    it('should not change question titles when the page has a heading', async () => {
+      const sourcePage = buildQuestionPage({
+        id: sourcePageId,
+        title: 'About you',
+        path: '/about-you',
+        components: [buildTextFieldComponent({ title: 'What is your name?' })]
+      })
+      jest
+        .mocked(formDefinition.get)
+        .mockResolvedValueOnce(
+          buildDefinition({ pages: [sourcePage, summaryPage] })
+        )
+
+      await copyPageOnDraftDefinition(id, sourcePageId, newTitle, author)
+
+      const [, newPage] = jest.mocked(formDefinition.addPage).mock.calls[0]
+      expect(newPage).toMatchObject({
+        title: newTitle,
+        components: [{ title: 'What is your name?' }]
+      })
     })
 
     it('should use the page controller as the page type in the audit event', async () => {
